@@ -461,6 +461,17 @@ func (g *Game) gotoRound(index int) {
 	}
 }
 
+// shutdown гасит сервер по команде ведущего. Пауза нужна, чтобы уходящее
+// сообщение успело дойти до клиентов до закрытия сокетов: иначе они увидят
+// обрыв связи и начнут переподключаться к тому, чего уже нет.
+func (g *Game) shutdown() {
+	log.Println("Ведущий выключил сервер")
+	go func() {
+		time.Sleep(400 * time.Millisecond)
+		os.Exit(0)
+	}()
+}
+
 func (g *Game) resetGame() {
 	g.clearTimer()
 	g.layoutModifiers(newSeed()) // новая партия — новая раскладка бонусов
@@ -1454,6 +1465,8 @@ func (g *Game) handle(c *Conn, raw []byte) {
 			g.gotoRound(a.Index)
 		case "resetGame":
 			g.resetGame()
+		case "shutdown":
+			g.shutdown()
 		case "kick":
 			g.kick(a.PlayerID)
 		case "assignQuestion":

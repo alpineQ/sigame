@@ -158,6 +158,7 @@ export type HostAction =
   | { a: 'setScore'; playerId: string; value: number }
   | { a: 'gotoRound'; index: number }
   | { a: 'resetGame' }
+  | { a: 'shutdown' } // выключить сервер: процесс завершается
   | { a: 'kick'; playerId: string }
   // --- модификаторы вопросов ---
   | { a: 'assignQuestion'; playerId: string } // кот в мешке

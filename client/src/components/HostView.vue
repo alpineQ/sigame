@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { hostAction, state } from '../socket';
 import GameBoard from './GameBoard.vue';
 import ScoreBoard from './ScoreBoard.vue';
@@ -19,6 +19,13 @@ function resetGame() {
   if (confirm('Начать новую игру? Все сыгранные вопросы и счёт обнулятся.')) {
     hostAction({ a: 'resetGame' });
   }
+}
+
+const shuttingDown = ref(false);
+function shutdown() {
+  if (!confirm('Выключить сервер? Игра закончится, все игроки отключатся.')) return;
+  shuttingDown.value = true;
+  hostAction({ a: 'shutdown' });
 }
 </script>
 
@@ -41,6 +48,9 @@ function resetGame() {
       </div>
       <div class="right">
         <button class="btn reset-btn" @click="resetGame">🔄 Новая игра</button>
+        <button class="btn stop-btn" :disabled="shuttingDown" @click="shutdown">
+          {{ shuttingDown ? '⏻ Сервер выключен' : '⏻ Выключить сервер' }}
+        </button>
         <div class="joinbox">
           <span class="tag">Игроки заходят на</span>
           <span class="url">{{ joinUrl }}</span>
@@ -138,6 +148,19 @@ function resetGame() {
 }
 .reset-btn {
   white-space: nowrap;
+}
+.stop-btn {
+  white-space: nowrap;
+  border-color: rgba(248, 113, 113, 0.5);
+  color: #fca5a5;
+}
+.stop-btn:hover:not(:disabled) {
+  background: rgba(248, 113, 113, 0.15);
+  border-color: rgba(248, 113, 113, 0.8);
+}
+.stop-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 .joinbox {
   text-align: right;
