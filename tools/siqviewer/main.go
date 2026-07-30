@@ -90,48 +90,53 @@ func main() {
 	}
 }
 
-// runRebuild restructures a source .siq per rebuildPlan() into a new .siq.
+// runRebuild splits a source .siq into the files described by rebuildPlans().
 //
-//	siqviewer rebuild -in <src.siq> [-out <dst.siq>] [-name "Название"]
+//	siqviewer rebuild -in <src.siq> [-out <папка>]
 func runRebuild(argv []string) {
 	fs := flag.NewFlagSet("rebuild", flag.ExitOnError)
 	in := fs.String("in", "", "исходный .siq (отобранный пак)")
-	out := fs.String("out", "", "куда сохранить результат (по умолчанию рядом: <in>-собран.siq)")
-	name := fs.String("name", "Свой пак", "название нового пакета")
+	out := fs.String("out", "", "папка для результатов (по умолчанию рядом с исходником)")
 	media := fs.String("media", ".", "папка с картинками для дописанных вопросов")
 	fs.Parse(argv)
 	if *in == "" {
 		fatal("Укажите исходный файл: siqviewer rebuild -in <файл.siq>")
 	}
-	dst := *out
-	if dst == "" {
-		base := strings.TrimSuffix(*in, filepath.Ext(*in))
-		dst = base + "-собран.siq"
+	outDir := *out
+	if outDir == "" {
+		outDir = filepath.Dir(*in)
+	}
+	if err := os.MkdirAll(outDir, 0o755); err != nil {
+		fatal("Не удалось создать папку %s: %v", outDir, err)
 	}
 
 	src, err := parseSiq("src", *in)
 	if err != nil {
 		fatal("Не удалось прочитать %s: %v", *in, err)
 	}
-	res, err := buildRebuild(src, *name, *media)
-	if err != nil {
-		fatal("Пересборка не удалась: %v", err)
-	}
-	if err := os.WriteFile(dst, res.Zip, 0o644); err != nil {
-		fatal("Не удалось записать %s: %v", dst, err)
-	}
 
-	fmt.Printf("Готово: %s\n", dst)
-	fmt.Printf("Вопросов: %d · медиа: %d · %.1f МБ\n", res.Questions, res.Media, float64(len(res.Zip))/1048576)
-	if len(res.Warnings) > 0 {
-		fmt.Printf("\nЗамечания (%d):\n", len(res.Warnings))
+	total := 0
+	for _, pp := range rebuildPlans() {
+		res, err := buildRebuild(src, pp, *media)
+		if err != nil {
+			fatal("Пересборка %q не удалась: %v", pp.name, err)
+		}
+		dst := filepath.Join(outDir, pp.file)
+		if err := os.WriteFile(dst, res.Zip, 0o644); err != nil {
+			fatal("Не удалось записать %s: %v", dst, err)
+		}
+		total += res.Questions
+
+		fmt.Printf("Готово: %s\n", dst)
+		fmt.Printf("  вопросов: %d · медиа: %d · %.1f МБ\n", res.Questions, res.Media, float64(len(res.Zip))/1048576)
 		for _, wmsg := range res.Warnings {
 			fmt.Printf("  ⚠ %s\n", wmsg)
 		}
+		if len(res.Missing) > 0 {
+			fmt.Printf("  ⚠ пропущено медиа: %d\n", len(res.Missing))
+		}
 	}
-	if len(res.Missing) > 0 {
-		fmt.Printf("\nПропущено медиа: %d\n", len(res.Missing))
-	}
+	fmt.Printf("\nВсего вопросов: %d\n", total)
 }
 
 // appDir returns the folder containing the running executable (falls back to

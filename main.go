@@ -4,11 +4,14 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"embed"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io/fs"
 	"log"
+	"math"
+	mrand "math/rand"
 	"net"
 	"net/http"
 	"os"
@@ -95,7 +98,11 @@ type Conn struct {
 }
 
 type Game struct {
-	mu         sync.Mutex
+	mu sync.Mutex
+	// srcPack — пак как он пришёл из .siq, неизменен. pack — раскладка текущей
+	// партии: копия srcPack со вставленными бонусными клетками и модификаторами.
+	// Пересборка всегда идёт от srcPack, иначе бонусные клетки накапливались бы.
+	srcPack    Pack
 	pack       Pack
 	players    []*Player
 	byID       map[string]*Player
@@ -104,6 +111,8 @@ type Game struct {
 	current    *Current
 	final      *Final
 	approx     map[string]bool
+	immunity   map[string]bool
+	layoutSeed int64 // сид раскладки модификаторов текущей партии
 	buzzMs     int64 // окно на нажатие кнопки
 	answerMs   int64 // окно на ответ после нажатия
 	timerGen   int
@@ -126,19 +135,30 @@ func genID() string {
 
 func NewGame(pack Pack, buzzMs, answerMs int64, hostKey string) *Game {
 	g := &Game{
-		pack:     pack,
+		srcPack:  pack,
 		byID:     map[string]*Player{},
 		taken:    map[string]bool{},
 		approx:   map[string]bool{},
+		immunity: map[string]bool{},
 		buzzMs:   buzzMs,
 		answerMs: answerMs,
 		conns:    map[*Conn]bool{},
 		hostKey:  hostKey,
 	}
+	g.layoutModifiers(newSeed())
 	if g.isFinalRound(0) {
 		g.startFinal()
 	}
 	return g
+}
+
+// newSeed берёт сид из криптостойкого источника: раскладка должна отличаться
+// от партии к партии, но внутри партии оставаться неизменной.
+func newSeed() int64 {
+	var b [8]byte
+	rand.Read(b[:])
+	s := int64(binary.LittleEndian.Uint64(b[:]) &^ (1 << 63))
+	return s
 }
 
 // ---------- Игроки ----------
@@ -265,8 +285,11 @@ func (g *Game) pick(r, th, q int) {
 		Locked: map[string]bool{}, TimerEndsAt: 0, TimerRemainingMs: -1, BuzzRemainingMs: -1,
 		Modifier: question.Modifier, Answers: map[string]string{}, Results: map[string]string{},
 	}
-	if g.current.Modifier == "" || g.current.Modifier == "noRisk" {
-		g.openBuzzer() // «Без риска» играется через кнопку, просто без штрафа
+	// Накладываемые модификаторы играются обычной кнопкой; они лишь меняют
+	// расчёт очков или дают бонус за верный ответ.
+	switch g.current.Modifier {
+	case "", "noRisk", "approxAnswers":
+		g.openBuzzer()
 	}
 }
 
@@ -339,6 +362,11 @@ func (g *Game) accept() {
 	g.clearTimer()
 	if p := g.byID[c.BuzzedBy]; p != nil {
 		p.Score += g.answerValue(c)
+		// «Приблизительные ответы» — награда за верный ответ, а не за клетку:
+		// право держится до конца раунда.
+		if c.Modifier == "approxAnswers" {
+			g.approx[p.ID] = true
+		}
 	}
 	g.taken[qkey(c.R, c.Th, c.Q)] = true
 	c.Phase = "answer"
@@ -353,6 +381,10 @@ func (g *Game) reject() {
 	penalty := g.answerValue(c)
 	if c.Modifier == "noRisk" {
 		penalty = 0 // «Без риска» — неверный ответ ничего не стоит
+	}
+	if penalty > 0 && g.immunity[c.BuzzedBy] {
+		penalty = 0 // щит гасит один штраф и расходуется
+		delete(g.immunity, c.BuzzedBy)
 	}
 	if p := g.byID[c.BuzzedBy]; p != nil {
 		p.Score -= penalty
@@ -421,6 +453,7 @@ func (g *Game) gotoRound(index int) {
 	g.roundIndex = index
 	g.current = nil
 	g.approx = map[string]bool{}
+	g.immunity = map[string]bool{}
 	if g.isFinalRound(index) {
 		g.startFinal()
 	} else {
@@ -430,8 +463,10 @@ func (g *Game) gotoRound(index int) {
 
 func (g *Game) resetGame() {
 	g.clearTimer()
+	g.layoutModifiers(newSeed()) // новая партия — новая раскладка бонусов
 	g.taken = map[string]bool{}
 	g.approx = map[string]bool{}
+	g.immunity = map[string]bool{}
 	g.current = nil
 	g.roundIndex = 0
 	for _, p := range g.players {
@@ -441,6 +476,196 @@ func (g *Game) resetGame() {
 		g.startFinal()
 	} else {
 		g.final = nil
+	}
+}
+
+// ---------- Раскладка модификаторов ----------
+
+// bonusCell описывает клеточный бонус: отдельная клетка без вопроса. Такие
+// раздаются только в первом раунде, по одному на тему.
+type bonusCell struct {
+	mod   string
+	title string
+	hint  string
+}
+
+var bonusCells = []bonusCell{
+	{"plusMinus", "➕➖ Плюс на минус", "Счёт выбранного игрока меняет знак."},
+	{"askPoints", "🎁 Попроси очки", "Уговорите ведущего — он начислит столько, сколько сочтёт нужным."},
+	{"gift", "🎒 Подарок", "Номинал клетки уходит выбранному игроку."},
+	{"swapScore", "🔄 Обмен счётом", "Два игрока меняются счётом местами."},
+	{"immunity", "🛡 Иммунитет", "Следующий неверный ответ игрока не штрафуется."},
+}
+
+// overlayPlan — накладываемые модификаторы по неигровым раундам, начиная со
+// второго: по одному на тему, вопрос при этом задаётся как обычно.
+var overlayPlan = [][]string{
+	{"stake", "catInBag", "noRisk", "allPlay", "approxAnswers"},
+	{"stake", "stake", "catInBag", "catInBag", "noRisk"},
+}
+
+// modifierWindow ограничивает, в какой части лесенки может стоять модификатор:
+// торговаться за самую дешёвую клетку неинтересно, а «кот» на ней бессмыслен.
+func modifierWindow(mod string, n int) (lo, hi int) {
+	switch mod {
+	case "stake", "noRisk":
+		return (n * 2) / 3, n - 1 // верхняя треть
+	case "catInBag":
+		return n / 3, n - 1 // средняя и верхняя
+	}
+	return 0, n - 1
+}
+
+// roundLadder строит лесенку раунда, удлинённую на одну ступень: именно по ней
+// расходятся цены темы после того, как в неё вклинивается бонусная клетка.
+func roundLadder(rd PackRound) []int {
+	first, step, maxN := 0, 0, 0
+	for _, t := range rd.Themes {
+		if len(t.Questions) > maxN {
+			maxN = len(t.Questions)
+		}
+		for i, q := range t.Questions {
+			if first == 0 || (q.Price > 0 && q.Price < first) {
+				first = q.Price
+			}
+			if i > 0 {
+				if d := q.Price - t.Questions[i-1].Price; d > 0 && (step == 0 || d < step) {
+					step = d
+				}
+			}
+		}
+	}
+	if maxN == 0 {
+		return nil
+	}
+	if step == 0 {
+		step = first // плоская тема: ступень равна её цене
+	}
+	ladder := make([]int, maxN+1)
+	for i := range ladder {
+		ladder[i] = first + i*step
+	}
+	return ladder
+}
+
+// insertBonusCell вклинивает бонусную клетку в тему на позицию pos и заново
+// раскладывает цены по лесенке. Вопросы, стоившие одинаково, остаются
+// одинаковыми: связки цен переживают сдвиг.
+func insertBonusCell(t *PackTheme, b bonusCell, pos int, ladder []int) {
+	// Группируем подряд идущие вопросы с равной ценой — связки.
+	var groups [][]PackQuestion
+	for _, q := range t.Questions {
+		if n := len(groups); n > 0 && groups[n-1][0].Price == q.Price {
+			groups[n-1] = append(groups[n-1], q)
+			continue
+		}
+		groups = append(groups, []PackQuestion{q})
+	}
+	if pos < 0 || pos > len(groups) {
+		pos = len(groups)
+	}
+	bonus := []PackQuestion{{Text: b.title + "\n\n" + b.hint, Modifier: b.mod}}
+	groups = append(groups[:pos], append([][]PackQuestion{bonus}, groups[pos:]...)...)
+
+	out := make([]PackQuestion, 0, len(t.Questions)+1)
+	rung := 0
+	for _, grp := range groups {
+		sum := 0
+		for i := range grp {
+			if rung+i < len(ladder) {
+				sum += ladder[rung+i]
+			} else if len(ladder) > 0 {
+				sum += ladder[len(ladder)-1]
+			}
+		}
+		price := int(math.Round(float64(sum)/float64(len(grp))/50)) * 50
+		for _, q := range grp {
+			q.Price = price
+			out = append(out, q)
+		}
+		rung += len(grp)
+	}
+	t.Questions = out
+}
+
+// layoutModifiers раскидывает модификаторы заново под конкретную партию: один
+// и тот же пак каждый раз даёт другую доску. Всё, что пришло из .siq,
+// затирается — источником истины является этот генератор.
+func (g *Game) layoutModifiers(seed int64) {
+	rnd := mrand.New(mrand.NewSource(seed))
+	g.layoutSeed = seed
+
+	// Копия исходника: то, что пришло из .siq, затирается — источником истины
+	// является этот генератор, а не пак.
+	g.pack = Pack{Name: g.srcPack.Name}
+	for _, rd := range g.srcPack.Rounds {
+		or := PackRound{Name: rd.Name, Final: rd.Final}
+		for _, t := range rd.Themes {
+			ot := PackTheme{Name: t.Name, Questions: append([]PackQuestion(nil), t.Questions...)}
+			for qi := range ot.Questions {
+				ot.Questions[qi].Modifier = ""
+			}
+			or.Themes = append(or.Themes, ot)
+		}
+		g.pack.Rounds = append(g.pack.Rounds, or)
+	}
+
+	firstBoard := -1
+	var boards []int
+	for ri, rd := range g.pack.Rounds {
+		if rd.Final {
+			continue
+		}
+		if firstBoard < 0 {
+			firstBoard = ri
+		} else {
+			boards = append(boards, ri)
+		}
+	}
+
+	// Первый раунд: по одной бонусной клетке на тему, бонусы не повторяются.
+	if firstBoard >= 0 {
+		rd := &g.pack.Rounds[firstBoard]
+		ladder := roundLadder(*rd)
+		pool := append([]bonusCell(nil), bonusCells...)
+		rnd.Shuffle(len(pool), func(i, j int) { pool[i], pool[j] = pool[j], pool[i] })
+		for ti := range rd.Themes {
+			if ti >= len(pool) {
+				break // тем больше, чем бонусов — остальные остаются чистыми
+			}
+			t := &rd.Themes[ti]
+			nGroups := 0
+			for i, q := range t.Questions {
+				if i == 0 || t.Questions[i-1].Price != q.Price {
+					nGroups++
+				}
+			}
+			insertBonusCell(t, pool[ti], rnd.Intn(nGroups+1), ladder)
+		}
+	}
+
+	// Остальные раунды: по одному накладываемому модификатору на тему.
+	for i, ri := range boards {
+		plan := overlayPlan[len(overlayPlan)-1]
+		if i < len(overlayPlan) {
+			plan = overlayPlan[i]
+		}
+		rd := &g.pack.Rounds[ri]
+		order := rnd.Perm(len(rd.Themes))
+		for k, mod := range plan {
+			if k >= len(order) {
+				break
+			}
+			t := &rd.Themes[order[k]]
+			if len(t.Questions) == 0 {
+				continue
+			}
+			lo, hi := modifierWindow(mod, len(t.Questions))
+			if lo > hi {
+				lo = hi
+			}
+			t.Questions[lo+rnd.Intn(hi-lo+1)].Modifier = mod
+		}
 	}
 }
 
@@ -548,15 +773,52 @@ func (g *Game) grantPoints(id string, amount int) {
 	g.taken[qkey(c.R, c.Th, c.Q)] = true
 }
 
-func (g *Game) setApprox(id string) {
+// grantGift отдаёт номинал клетки выбранному игроку — стандартный «вопрос с
+// секретом без вопроса». Сам вопрос не задаётся.
+func (g *Game) grantGift(id string) {
 	c := g.current
-	if c == nil || c.Modifier != "approxAnswers" || c.Phase != "shown" {
+	if c == nil || c.Modifier != "gift" || c.Phase != "shown" {
+		return
+	}
+	p := g.byID[id]
+	if p == nil {
+		return
+	}
+	if q := g.getQuestion(c.R, c.Th, c.Q); q != nil {
+		p.Score += q.Price
+	}
+	g.clearTimer()
+	c.Phase = "answer"
+	g.taken[qkey(c.R, c.Th, c.Q)] = true
+}
+
+// swapScores меняет счета двух игроков местами.
+func (g *Game) swapScores(aID, bID string) {
+	c := g.current
+	if c == nil || c.Modifier != "swapScore" || c.Phase != "shown" {
+		return
+	}
+	a, b := g.byID[aID], g.byID[bID]
+	if a == nil || b == nil || a == b {
+		return
+	}
+	a.Score, b.Score = b.Score, a.Score
+	g.clearTimer()
+	c.Phase = "answer"
+	g.taken[qkey(c.R, c.Th, c.Q)] = true
+}
+
+// grantImmunity выдаёт игроку щит: ближайший неверный ответ не штрафуется.
+// Иммунитет держится до использования и сбрасывается со сменой раунда.
+func (g *Game) grantImmunity(id string) {
+	c := g.current
+	if c == nil || c.Modifier != "immunity" || c.Phase != "shown" {
 		return
 	}
 	if _, ok := g.byID[id]; !ok {
 		return
 	}
-	g.approx[id] = true
+	g.immunity[id] = true
 	g.clearTimer()
 	c.Phase = "answer"
 	g.taken[qkey(c.R, c.Th, c.Q)] = true
@@ -751,6 +1013,7 @@ type OutPlayer struct {
 	Connected bool   `json:"connected"`
 	Locked    bool   `json:"locked"`
 	Approx    bool   `json:"approx"`
+	Immunity  bool   `json:"immunity"`
 }
 type OutBuzzedBy struct {
 	ID   string `json:"id"`
@@ -845,7 +1108,7 @@ func (g *Game) buildState(isHost bool, viewerID string) OutState {
 		}
 		players = append(players, OutPlayer{
 			ID: p.ID, Name: p.Name, Score: p.Score, Connected: p.Connected,
-			Locked: locked, Approx: g.approx[p.ID],
+			Locked: locked, Approx: g.approx[p.ID], Immunity: g.immunity[p.ID],
 		})
 	}
 
@@ -1039,6 +1302,8 @@ type inAction struct {
 	Q        int    `json:"q"`
 	Index    int    `json:"index"`
 	PlayerID string `json:"playerId"`
+	AID      string `json:"aId"` // обмен счётом: первый игрок
+	BID      string `json:"bId"` // обмен счётом: второй игрок
 	Delta    int    `json:"delta"`
 	Value    int    `json:"value"`
 	Amount   int    `json:"amount"`
@@ -1173,8 +1438,12 @@ func (g *Game) handle(c *Conn, raw []byte) {
 			g.flipScore(a.PlayerID)
 		case "grantPoints":
 			g.grantPoints(a.PlayerID, a.Amount)
-		case "setApprox":
-			g.setApprox(a.PlayerID)
+		case "grantGift":
+			g.grantGift(a.PlayerID)
+		case "swapScores":
+			g.swapScores(a.AID, a.BID)
+		case "grantImmunity":
+			g.grantImmunity(a.PlayerID)
 		case "resolveAuction":
 			g.resolveAuction(a.PlayerID, a.Amount)
 		case "eliminateTheme":

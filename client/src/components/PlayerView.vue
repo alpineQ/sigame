@@ -11,26 +11,36 @@ const current = computed(() => game.value?.current ?? null);
 
 const iAmAnswering = computed(() => current.value?.buzzedBy?.id === state.me?.id);
 const canBuzz = computed(
-  () => !!current.value && current.value.buzzOpen && !current.value.buzzedBy && !(me.value?.locked),
+  () => !!current.value && current.value.buzzOpen && !current.value.buzzedBy && !me.value?.locked,
 );
 
 const MOD_LABEL: Record<string, string> = {
   catInBag: '🎒 Кот в мешке',
   allPlay: '👥 Отвечают все',
-  plusMinus: '🔀 Плюс на минус',
-  askPoints: '🎁 Попроси баллов',
-  approxAnswers: '🎯 Приблизительные ответы',
   stake: '🔨 Аукцион',
   noRisk: '🛡 Без риска',
+  approxAnswers: '🎯 Приблизительные ответы',
+  plusMinus: '➕➖ Плюс на минус',
+  askPoints: '🎁 Попроси очки',
+  gift: '🎒 Подарок',
+  swapScore: '🔄 Обмен счётом',
+  immunity: '🛡 Иммунитет',
 };
 const MOD_HINT: Record<string, string> = {
   plusMinus: 'Счёт выбранного игрока меняется на противоположный.',
-  askPoints: 'Назовите ведущему, сколько баллов хотите. Он решит — дать или нет.',
-  approxAnswers: 'Выбранный игрок до конца раунда может отвечать приблизительно.',
-  stake: 'Торгуйтесь вслух! Ведущий отдаст вопрос тому, кто поставит больше. Верно — +ставка, неверно — −ставка.',
+  askPoints: 'Назовите ведущему, сколько очков хотите. Он решит — дать или нет.',
+  gift: 'Номинал клетки просто уходит выбранному игроку. Вопроса не будет.',
+  swapScore: 'Двое игроков меняются счётом местами.',
+  immunity: 'Игрок получает щит: ближайший неверный ответ не оштрафуют.',
+  approxAnswers: 'Ответите верно — до конца раунда сможете отвечать приблизительно.',
+  stake:
+    'Торгуйтесь вслух! Ведущий отдаст вопрос тому, кто поставит больше. Верно — +ставка, неверно — −ставка.',
 };
+// Клеточные бонусы: вопроса не будет, только эффект.
 const pureEffect = computed(() =>
-  ['plusMinus', 'askPoints', 'approxAnswers'].includes(current.value?.modifier ?? ''),
+  ['plusMinus', 'askPoints', 'gift', 'swapScore', 'immunity'].includes(
+    current.value?.modifier ?? '',
+  ),
 );
 
 // «Отвечают все» — ввод ответа игроком
@@ -90,9 +100,14 @@ function media(f?: string) {
         <p v-if="!current.text && !current.image" class="qtext dim">Смотрите на экран ведущего</p>
       </div>
 
-      <div v-if="current.phase === 'answer' && (current.answer || current.answerImage)" class="answer">
+      <div
+        v-if="current.phase === 'answer' && (current.answer || current.answerImage)"
+        class="answer"
+      >
         <img v-if="current.answerImage" :src="media(current.answerImage)" class="amedia" alt="" />
-        <div v-if="current.answer">Ответ: <b>{{ current.answer }}</b></div>
+        <div v-if="current.answer">
+          Ответ: <b>{{ current.answer }}</b>
+        </div>
       </div>
 
       <!-- «Отвечают все»: ввод ответа -->
@@ -137,7 +152,7 @@ function media(f?: string) {
           <template v-else-if="current.buzzedBy">{{ current.buzzedBy.name }}</template>
           <template v-else-if="me?.locked">УЖЕ ОТВЕТИЛИ</template>
           <template v-else-if="canBuzz">ЖМИ!</template>
-          <template v-else-if="current.modifier === 'plusMinus'">🔀 Плюс на минус</template>
+          <template v-else-if="current.modifier === 'plusMinus'">➕➖ Плюс на минус</template>
           <template v-else>ЖДИТЕ…</template>
         </button>
       </div>
@@ -324,9 +339,14 @@ function media(f?: string) {
     radial-gradient(circle at 50% 30%, rgba(255, 255, 255, 0.25), transparent 45%),
     radial-gradient(circle at 50% 40%, #5a6480, #262f4c);
   border: 7px solid rgba(255, 255, 255, 0.14);
-  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55), inset 0 -14px 34px rgba(0, 0, 0, 0.45),
+  box-shadow:
+    0 20px 50px rgba(0, 0, 0, 0.55),
+    inset 0 -14px 34px rgba(0, 0, 0, 0.45),
     inset 0 8px 20px rgba(255, 255, 255, 0.12);
-  transition: transform 0.1s ease, box-shadow 0.2s ease, filter 0.2s;
+  transition:
+    transform 0.1s ease,
+    box-shadow 0.2s ease,
+    filter 0.2s;
   text-shadow: 0 3px 12px rgba(0, 0, 0, 0.5);
 }
 .buzz.ready {
@@ -334,24 +354,46 @@ function media(f?: string) {
     radial-gradient(circle at 50% 28%, rgba(255, 255, 255, 0.4), transparent 45%),
     radial-gradient(circle at 50% 42%, #ff6d86, #cc1739);
   border-color: rgba(255, 255, 255, 0.4);
-  box-shadow: 0 0 0 0 rgba(255, 93, 120, 0.6), 0 22px 60px rgba(207, 30, 63, 0.65),
-    inset 0 -14px 34px rgba(0, 0, 0, 0.35), inset 0 8px 22px rgba(255, 255, 255, 0.25);
+  box-shadow:
+    0 0 0 0 rgba(255, 93, 120, 0.6),
+    0 22px 60px rgba(207, 30, 63, 0.65),
+    inset 0 -14px 34px rgba(0, 0, 0, 0.35),
+    inset 0 8px 22px rgba(255, 255, 255, 0.25);
   animation: pulse 1.15s infinite;
 }
-.buzz.ready:active { transform: scale(0.92); }
+.buzz.ready:active {
+  transform: scale(0.92);
+}
 .buzz.mine {
   background:
     radial-gradient(circle at 50% 28%, rgba(255, 255, 255, 0.4), transparent 45%),
     radial-gradient(circle at 50% 42%, #5df0b6, #109d6c);
   border-color: rgba(255, 255, 255, 0.45);
   animation: none;
-  box-shadow: 0 22px 60px rgba(16, 157, 108, 0.6), inset 0 -14px 34px rgba(0, 0, 0, 0.3),
+  box-shadow:
+    0 22px 60px rgba(16, 157, 108, 0.6),
+    inset 0 -14px 34px rgba(0, 0, 0, 0.3),
     inset 0 8px 22px rgba(255, 255, 255, 0.3);
 }
 @keyframes pulse {
-  0% { box-shadow: 0 0 0 0 rgba(255, 93, 120, 0.55), 0 22px 60px rgba(207, 30, 63, 0.65), inset 0 -14px 34px rgba(0, 0, 0, 0.35); }
-  70% { box-shadow: 0 0 0 30px rgba(255, 93, 120, 0), 0 22px 60px rgba(207, 30, 63, 0.65), inset 0 -14px 34px rgba(0, 0, 0, 0.35); }
-  100% { box-shadow: 0 0 0 0 rgba(255, 93, 120, 0), 0 22px 60px rgba(207, 30, 63, 0.65), inset 0 -14px 34px rgba(0, 0, 0, 0.35); }
+  0% {
+    box-shadow:
+      0 0 0 0 rgba(255, 93, 120, 0.55),
+      0 22px 60px rgba(207, 30, 63, 0.65),
+      inset 0 -14px 34px rgba(0, 0, 0, 0.35);
+  }
+  70% {
+    box-shadow:
+      0 0 0 30px rgba(255, 93, 120, 0),
+      0 22px 60px rgba(207, 30, 63, 0.65),
+      inset 0 -14px 34px rgba(0, 0, 0, 0.35);
+  }
+  100% {
+    box-shadow:
+      0 0 0 0 rgba(255, 93, 120, 0),
+      0 22px 60px rgba(207, 30, 63, 0.65),
+      inset 0 -14px 34px rgba(0, 0, 0, 0.35);
+  }
 }
 .waiting {
   flex: 1;

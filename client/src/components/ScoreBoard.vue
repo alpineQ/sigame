@@ -26,6 +26,12 @@ const emit = defineEmits<{
       <div class="top">
         <span class="name">{{ p.name }}</span>
         <span v-if="p.approx" class="badge approx" title="Может отвечать приблизительно">🎯</span>
+        <span
+          v-if="p.immunity"
+          class="badge approx"
+          title="Иммунитет: следующий неверный ответ без штрафа"
+          >🛡</span
+        >
         <span v-if="!p.connected" class="badge">offline</span>
         <span v-else-if="p.locked" class="badge lock">✗</span>
       </div>
@@ -57,8 +63,13 @@ const emit = defineEmits<{
   border-radius: 18px;
   background: var(--panel-strong);
   border: 1px solid var(--border);
-  box-shadow: var(--ring), 0 8px 24px rgba(0, 0, 0, 0.3);
-  transition: border-color 0.25s, box-shadow 0.25s, transform 0.25s;
+  box-shadow:
+    var(--ring),
+    0 8px 24px rgba(0, 0, 0, 0.3);
+  transition:
+    border-color 0.25s,
+    box-shadow 0.25s,
+    transform 0.25s;
 }
 .card::before {
   content: '';
@@ -70,7 +81,9 @@ const emit = defineEmits<{
 }
 .card.active {
   border-color: var(--gold);
-  box-shadow: 0 0 0 2px rgba(246, 201, 69, 0.6), 0 16px 40px rgba(246, 201, 69, 0.35);
+  box-shadow:
+    0 0 0 2px rgba(246, 201, 69, 0.6),
+    0 16px 40px rgba(246, 201, 69, 0.35);
   transform: translateY(-4px) scale(1.02);
 }
 .card.me {

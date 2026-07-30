@@ -81,7 +81,9 @@ function resetGame() {
       @judge-all-play="(id, correct) => hostAction({ a: 'judgeAllPlay', playerId: id, correct })"
       @flip-score="(id) => hostAction({ a: 'flipScore', playerId: id })"
       @grant-points="(id, amount) => hostAction({ a: 'grantPoints', playerId: id, amount })"
-      @set-approx="(id) => hostAction({ a: 'setApprox', playerId: id })"
+      @grant-gift="(id) => hostAction({ a: 'grantGift', playerId: id })"
+      @swap-scores="(a, b) => hostAction({ a: 'swapScores', aId: a, bId: b })"
+      @grant-immunity="(id) => hostAction({ a: 'grantImmunity', playerId: id })"
       @resolve-auction="(id, amount) => hostAction({ a: 'resolveAuction', playerId: id, amount })"
     />
   </div>

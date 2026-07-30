@@ -11,14 +11,26 @@ export type QuestionPhase =
   | 'allJudging' //   «отвечают все» — ведущий судит каждого
   | 'answer'; //      ответ раскрыт
 
+/**
+ * Модификаторы делятся на два класса.
+ *
+ * Накладываемые — садятся на обычный вопрос, вопрос задаётся как всегда:
+ * catInBag, allPlay, stake, noRisk, approxAnswers.
+ *
+ * Клеточные — занимают отдельную клетку без вопроса, раздаются только в первом
+ * раунде по одному на тему: plusMinus, askPoints, gift, swapScore, immunity.
+ */
 export type QuestionModifier =
   | 'catInBag'
   | 'allPlay'
+  | 'stake' //         аукцион
+  | 'noRisk' //        без риска
+  | 'approxAnswers' // за верный ответ — право отвечать приблизительно до конца раунда
   | 'plusMinus'
   | 'askPoints'
-  | 'approxAnswers'
-  | 'stake' //   аукцион
-  | 'noRisk'; // без риска
+  | 'gift' //          цена клетки уходит выбранному игроку
+  | 'swapScore' //     два игрока меняются счётом
+  | 'immunity'; //     следующий неверный ответ игрока не штрафуется
 
 /** Ответ игрока в режиме «отвечают все». */
 export interface AnswerEntry {
@@ -40,6 +52,8 @@ export interface PublicPlayer {
   locked: boolean;
   /** Имеет право отвечать приблизительно до конца раунда. */
   approx: boolean;
+  /** Есть неизрасходованный иммунитет: следующий неверный ответ без штрафа. */
+  immunity: boolean;
 }
 
 export interface BoardCell {
@@ -152,7 +166,9 @@ export type HostAction =
   | { a: 'judgeAllPlay'; playerId: string; correct: boolean }
   | { a: 'flipScore'; playerId: string } //     плюс на минус
   | { a: 'grantPoints'; playerId: string; amount: number } // попроси баллов
-  | { a: 'setApprox'; playerId: string } //     приблизительные ответы до конца раунда
+  | { a: 'grantGift'; playerId: string } //     подарок: цена клетки выбранному игроку
+  | { a: 'swapScores'; aId: string; bId: string } // обмен счётом между двумя игроками
+  | { a: 'grantImmunity'; playerId: string } // иммунитет на один неверный ответ
   | { a: 'resolveAuction'; playerId: string; amount: number } // аукцион: победитель и ставка
   // --- финал ---
   | { a: 'eliminateTheme'; th: number }
