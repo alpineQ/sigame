@@ -1,0 +1,13 @@
+node_modules/
+client/dist/
+*.log
+
+# Паки вопросов и медиа конкретных игр — не часть движка
+*.siq
+_selected/
+
+# Сборки и локальные артефакты
+*.exe
+*.exe~
+svoya-igra
+.claude/settings.local.json

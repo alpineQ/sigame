@@ -1,0 +1,191 @@
+<script setup lang="ts">
+import { computed } from 'vue';
+import { hostAction, state } from '../socket';
+import GameBoard from './GameBoard.vue';
+import ScoreBoard from './ScoreBoard.vue';
+import QuestionView from './QuestionView.vue';
+import FinalView from './FinalView.vue';
+
+// Звук и медиа выводит роль «Экран» (табло); пульт ведущего молчит.
+
+const game = computed(() => state.game);
+const joinUrl = computed(() => `${location.protocol}//${location.host}`);
+
+function pick(th: number, q: number) {
+  hostAction({ a: 'pick', r: game.value!.roundIndex, th, q });
+}
+
+function resetGame() {
+  if (confirm('Начать новую игру? Все сыгранные вопросы и счёт обнулятся.')) {
+    hostAction({ a: 'resetGame' });
+  }
+}
+</script>
+
+<template>
+  <div v-if="game" class="host">
+    <header class="bar panel">
+      <div class="left">
+        <span class="tag">Ведущий · {{ game.packName }}</span>
+        <div class="rounds">
+          <button
+            v-for="(r, i) in game.rounds"
+            :key="i"
+            class="round-tab"
+            :class="{ active: i === game.roundIndex }"
+            @click="hostAction({ a: 'gotoRound', index: i })"
+          >
+            {{ r.name }}
+          </button>
+        </div>
+      </div>
+      <div class="right">
+        <button class="btn reset-btn" @click="resetGame">🔄 Новая игра</button>
+        <div class="joinbox">
+          <span class="tag">Игроки заходят на</span>
+          <span class="url">{{ joinUrl }}</span>
+        </div>
+      </div>
+    </header>
+
+    <main class="content">
+      <FinalView v-if="game.final" :final="game.final" :is-host="true" />
+      <GameBoard v-else :board="game.board" :interactive="true" @pick="pick" />
+    </main>
+
+    <section class="scorewrap">
+      <ScoreBoard
+        :players="game.players"
+        :controls="true"
+        :active-id="game.current?.buzzedBy?.id"
+        @adjust="(id, d) => hostAction({ a: 'adjustScore', playerId: id, delta: d })"
+        @kick="(id) => hostAction({ a: 'kick', playerId: id })"
+      />
+    </section>
+
+    <QuestionView
+      v-if="game.current"
+      :current="game.current"
+      :is-host="true"
+      :show-media="false"
+      :players="game.players"
+      @open-buzzer="hostAction({ a: 'openBuzzer' })"
+      @accept="hostAction({ a: 'accept' })"
+      @reject="hostAction({ a: 'reject' })"
+      @reveal="hostAction({ a: 'reveal' })"
+      @reset-buzzer="hostAction({ a: 'resetBuzzer' })"
+      @close="hostAction({ a: 'close' })"
+      @assign="(id) => hostAction({ a: 'assignQuestion', playerId: id })"
+      @open-all-play="hostAction({ a: 'openAllPlay' })"
+      @start-all-judging="hostAction({ a: 'startAllJudging' })"
+      @judge-all-play="(id, correct) => hostAction({ a: 'judgeAllPlay', playerId: id, correct })"
+      @flip-score="(id) => hostAction({ a: 'flipScore', playerId: id })"
+      @grant-points="(id, amount) => hostAction({ a: 'grantPoints', playerId: id, amount })"
+      @set-approx="(id) => hostAction({ a: 'setApprox', playerId: id })"
+      @resolve-auction="(id, amount) => hostAction({ a: 'resolveAuction', playerId: id, amount })"
+    />
+  </div>
+
+  <div v-else class="loading">Загрузка…</div>
+</template>
+
+<style scoped>
+.host {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: max(16px, env(safe-area-inset-top)) clamp(16px, 3vw, 34px)
+    calc(20px + env(safe-area-inset-bottom));
+}
+.bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  padding: 14px 20px;
+  flex-wrap: wrap;
+}
+.left {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.rounds {
+  display: flex;
+  gap: 8px;
+}
+.round-tab {
+  padding: 8px 16px;
+  border-radius: 10px;
+  font-weight: 700;
+  background: var(--panel-strong);
+  border: 1px solid var(--border);
+  color: var(--text-dim);
+}
+.round-tab.active {
+  background: linear-gradient(180deg, var(--gold), var(--gold-deep));
+  color: #201500;
+  border: none;
+}
+.right {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.reset-btn {
+  white-space: nowrap;
+}
+.joinbox {
+  text-align: right;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.url {
+  font-size: 20px;
+  font-weight: 800;
+  color: var(--gold);
+}
+.content {
+  flex: 1;
+}
+.scorewrap {
+  padding-top: 4px;
+}
+.loading {
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  min-height: 100dvh;
+  color: var(--text-dim);
+}
+
+/* ---------- Мобильный: шапка переносится, ничего не уезжает ---------- */
+@media (max-width: 640px) {
+  .bar {
+    padding: 12px 14px;
+    gap: 12px;
+  }
+  .left,
+  .right {
+    width: 100%;
+  }
+  .right {
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .rounds {
+    flex-wrap: wrap;
+  }
+  .joinbox {
+    text-align: left;
+  }
+  .url {
+    font-size: 16px;
+    word-break: break-all;
+  }
+}
+</style>

@@ -1,0 +1,15 @@
+{
+  "name": "sigame-local",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "shared",
+    "client"
+  ],
+  "scripts": {
+    "dev": "npm -w client run dev",
+    "dev:client": "npm -w client run dev",
+    "build": "npm -w client run build"
+  }
+}

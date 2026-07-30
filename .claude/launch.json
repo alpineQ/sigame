@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "client",
+      "runtimeExecutable": "C:\\Windows\\System32\\cmd.exe",
+      "runtimeArgs": ["/d", "/s", "/c", "set PATH=C:\\Users\\alpineQ\\AppData\\Local\\node;%PATH% && npm run dev:client"],
+      "port": 5173
+    },
+    {
+      "name": "server",
+      "runtimeExecutable": "C:\\Windows\\System32\\cmd.exe",
+      "runtimeArgs": ["/d", "/s", "/c", "\"C:\\Program Files\\Go\\bin\\go.exe\" run ."],
+      "port": 8080
+    }
+  ]
+}
