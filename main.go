@@ -1650,9 +1650,17 @@ func countQuestions(p Pack) int {
 	return n
 }
 
-// findPack locates the .siq to play: the PACK env var, else "pack.siq", else
-// the single .siq next to the executable or in the working directory.
+// findPack locates the .siq to play: the file dragged onto the executable
+// (first argument), else the PACK env var, else "pack.siq", else the single
+// .siq next to the executable or in the working directory.
 func findPack() (string, error) {
+	if len(os.Args) > 1 && strings.EqualFold(filepath.Ext(os.Args[1]), ".siq") {
+		p := os.Args[1]
+		if _, err := os.Stat(p); err != nil {
+			return "", fmt.Errorf("%s: %v", p, err)
+		}
+		return p, nil
+	}
 	if p := os.Getenv("PACK"); p != "" {
 		if _, err := os.Stat(p); err != nil {
 			return "", fmt.Errorf("PACK=%s: %v", p, err)
