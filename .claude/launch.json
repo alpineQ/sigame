@@ -12,6 +12,18 @@
       "runtimeExecutable": "C:\\Windows\\System32\\cmd.exe",
       "runtimeArgs": ["/d", "/s", "/c", "\"C:\\Program Files\\Go\\bin\\go.exe\" run ."],
       "port": 8080
+    },
+    {
+      "name": "server-igra1",
+      "runtimeExecutable": "C:\\Windows\\System32\\cmd.exe",
+      "runtimeArgs": ["/d", "/s", "/c", "set PACK=packs\\_games\\Игра-1.siq&& set PATH=C:\\Program Files\\Go\\bin;%PATH%&& go run ."],
+      "port": 8080
+    },
+    {
+      "name": "server-igra2",
+      "runtimeExecutable": "C:\\Windows\\System32\\cmd.exe",
+      "runtimeArgs": ["/d", "/s", "/c", "set PACK=packs\\_games\\Игра-2.siq&& set PATH=C:\\Program Files\\Go\\bin;%PATH%&& go run ."],
+      "port": 8080
     }
   ]
 }

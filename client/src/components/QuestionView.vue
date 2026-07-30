@@ -454,7 +454,7 @@ const loseVal = computed(() => (mod.value === 'noRisk' ? 0 : winVal.value));
   flex: 1;
   min-width: 0;
   min-height: 0;
-  overflow: auto;
+  overflow: hidden;
 }
 .q-mid.split > .q-status {
   display: none;
@@ -462,8 +462,9 @@ const loseVal = computed(() => (mod.value === 'noRisk' ? 0 : winVal.value));
 .q-mid.split > .q-answer {
   flex: 1;
   min-width: 0;
+  min-height: 0;
   margin: 0;
-  overflow: auto;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -471,10 +472,22 @@ const loseVal = computed(() => (mod.value === 'noRisk' ? 0 : winVal.value));
   gap: 14px;
   align-self: stretch;
 }
-/* в колонках места по вертикали больше, а по ширине меньше — можно выше */
+/* Картинка забирает остаток высоты колонки и ужимается по object-fit.
+   Фиксированная max-height тут не годится: вместе с текстом вопроса или
+   подписью ответа она перерастала колонку, и та уходила в скролл. */
 .q-mid.split .q-media,
 .q-mid.split .a-media {
-  max-height: 78vh;
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+  width: 100%;
+  object-fit: contain;
+  margin: 0;
+}
+/* Текст и подпись всегда видны целиком — ужимается только картинка. */
+.q-mid.split .q-text,
+.q-mid.split .q-answer p {
+  flex: 0 0 auto;
 }
 .q-head {
   display: flex;

@@ -109,7 +109,7 @@ func rebuildPlans() []planPack {
 						{name: "20!8", sources: []string{"20!8"}, take: 6},
 						// Source prices were 1,1,2,3,3,4: Гейтс/Эминем and Такер/Пачино
 						// were rated equal, so they stay equal here too.
-						{name: "Famous People Mugshots", sources: []string{"Famous People Mugshots"}, take: 6, ranks: []int{1, 1, 2, 3, 3, 4}},
+						{name: "Famous Mugshots", sources: []string{"Famous People Mugshots"}, take: 6, ranks: []int{1, 1, 2, 3, 3, 4}},
 						{name: "Спорт", sources: []string{"Спорт"}, take: 6},
 						{name: "Литература", sources: []string{"Литература"}, take: 6},
 					},
@@ -118,8 +118,9 @@ func rebuildPlans() []planPack {
 					name:   "Раунд 2",
 					prices: []int{200, 400, 600, 800, 1000, 1200, 1400, 1600},
 					themes: []planTheme{
-						{name: "Советский фильм по аниме адаптации", sources: []string{"Советский фильм по аниме адаптации"}, take: 8},
-						{name: "...такой молодой и юный...", sources: []string{"...такой молодой и юный..."}, take: 8},
+						{name: "Советское аниме", sources: []string{"Советский фильм по аниме адаптации"}, take: 8},
+						// "Бальзам звёздочка" убран, чтобы тема встала в раунд по 8.
+						{name: "Зови Деда", sources: []string{"Зови Деда"}, drop: []int{3}, take: 8},
 						{name: "Знаменитости в детстве", sources: []string{"Знаменитости в детстве"}, take: 8},
 						// Flat in the source (600 × 8 / 500 × 8): the author saw no
 						// difficulty gradient here, so the ladder must not invent one.
@@ -131,7 +132,9 @@ func rebuildPlans() []planPack {
 					name:   "Раунд 3",
 					prices: []int{300, 600, 900, 1200, 1500, 1800, 2100, 2400, 2700},
 					themes: []planTheme{
-						{name: "Зови Деда", sources: []string{"Зови Деда"}, take: 9},
+						// Тема на вопрос короче раунда: девятую клетку движок добьёт
+						// бонусом, так что дорисовывать девятое фото не нужно.
+						{name: "...такой молодой и юный...", sources: []string{"...такой молодой и юный..."}, take: 8},
 						// "Гравити фолз" is the one instrumental TV intro among nine
 						// "artist — track" questions: no performer to name, so it goes.
 						{name: "8 BIT", sources: []string{"8 BIT"}, drop: []int{2}, take: 9},
@@ -161,10 +164,10 @@ func rebuildPlans() []planPack {
 					rtype:  "final",
 					prices: []int{0},
 					themes: []planTheme{
-						{name: "Кино СССР", take: 1, custom: []customQ{{
-							question: "Три советских фильма получали «Оскар» за лучший фильм на иностранном языке. Два из них — «Война и мир» и «Москва слезам не верит». Назовите третий.",
-							answer:   "«Дерсу Узала» (1975) — совместная советско-японская картина Акиры Куросавы, снятая на «Мосфильме».",
-							right:    "Дерсу Узала",
+						{name: "Видеоигры", take: 1, custom: []customQ{{
+							question: "Усы, кепка и комбинезон появились у Марио не по замыслу художника, а вынужденно — все три детали решали одну и ту же проблему. Какую?",
+							answer:   "Ограничения 8-битной графики. В спрайте 16×16 пикселей не получалось нарисовать рот — его заменили усами; не получалось нарисовать волосы — надели кепку; движение рук на однотонном теле не читалось — сделали комбинезон с контрастными рукавами.",
+							right:    "Ограничения 8-битной графики: слишком мало пикселей, чтобы нарисовать рот, волосы и различимые руки",
 						}}},
 					},
 				},

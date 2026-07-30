@@ -644,19 +644,49 @@ func (g *Game) layoutModifiers(seed int64) {
 		}
 	}
 
-	// Остальные раунды: по одному накладываемому модификатору на тему.
+	// Остальные раунды: короткие темы добиваются бонусной клеткой, прочие
+	// получают по одному накладываемому модификатору.
 	for i, ri := range boards {
 		plan := overlayPlan[len(overlayPlan)-1]
 		if i < len(overlayPlan) {
 			plan = overlayPlan[i]
 		}
 		rd := &g.pack.Rounds[ri]
-		order := rnd.Perm(len(rd.Themes))
-		for k, mod := range plan {
-			if k >= len(order) {
-				break
+		ladder := roundLadder(*rd)
+		maxN := 0
+		for _, t := range rd.Themes {
+			if len(t.Questions) > maxN {
+				maxN = len(t.Questions)
 			}
-			t := &rd.Themes[order[k]]
+		}
+		// Тема короче раунда — вместо недостающего вопроса встаёт бонус: столбцы
+		// выравниваются, а дорисовывать контент под чужую тему не приходится.
+		filled := map[int]bool{}
+		for ti := range rd.Themes {
+			t := &rd.Themes[ti]
+			for len(t.Questions) < maxN {
+				nGroups := 0
+				for j, q := range t.Questions {
+					if j == 0 || t.Questions[j-1].Price != q.Price {
+						nGroups++
+					}
+				}
+				insertBonusCell(t, bonusCells[rnd.Intn(len(bonusCells))], rnd.Intn(nGroups+1), ladder)
+				filled[ti] = true
+			}
+		}
+
+		var free []int
+		for _, ti := range rnd.Perm(len(rd.Themes)) {
+			if !filled[ti] {
+				free = append(free, ti)
+			}
+		}
+		for k, mod := range plan {
+			if k >= len(free) {
+				break // добитым темам второй модификатор не даём
+			}
+			t := &rd.Themes[free[k]]
 			if len(t.Questions) == 0 {
 				continue
 			}

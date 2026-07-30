@@ -23,11 +23,17 @@ func testPack() Pack {
 	}
 	r1.Themes = append(r1.Themes, ladderTheme("Ties", 150, 150, 300, 450, 450, 600))
 
-	mk := func(name string, count int) PackRound {
+	// short > 0 делает одну тему раунда короче остальных — движок обязан добить
+	// её бонусной клеткой, как «...такой молодой и юный...» в третьем раунде.
+	mk := func(name string, count, short int) PackRound {
 		rd := PackRound{Name: name}
 		for i := 0; i < 5; i++ {
+			n := count
+			if i == 0 && short > 0 {
+				n = short
+			}
 			var prices []int
-			for j := 1; j <= count; j++ {
+			for j := 1; j <= n; j++ {
 				prices = append(prices, j*200)
 			}
 			rd.Themes = append(rd.Themes, ladderTheme(name+string(rune('a'+i)), prices...))
@@ -36,7 +42,7 @@ func testPack() Pack {
 	}
 	return Pack{
 		Name:   "test",
-		Rounds: []PackRound{r1, mk("Раунд 2", 8), mk("Раунд 3", 8), {Name: "Финал", Final: true, Themes: []PackTheme{ladderTheme("F", 0)}}},
+		Rounds: []PackRound{r1, mk("Раунд 2", 8, 0), mk("Раунд 3", 9, 8), {Name: "Финал", Final: true, Themes: []PackTheme{ladderTheme("F", 0)}}},
 	}
 }
 
@@ -112,9 +118,7 @@ func TestOverlayModifiersNeverEatQuestions(t *testing.T) {
 			rd := g.pack.Rounds[ri]
 			withMod := 0
 			for ti, th := range rd.Themes {
-				if len(th.Questions) != len(g.srcPack.Rounds[ri].Themes[ti].Questions) {
-					t.Fatalf("seed %d, раунд %d: в теме %q изменилось число вопросов", seed, ri, th.Name)
-				}
+				srcN := len(g.srcPack.Rounds[ri].Themes[ti].Questions)
 				perTheme := 0
 				for qi, q := range th.Questions {
 					if q.Modifier == "" {
@@ -122,11 +126,11 @@ func TestOverlayModifiersNeverEatQuestions(t *testing.T) {
 					}
 					perTheme++
 					withMod++
-					if q.Text == "" {
+					if len(th.Questions) == srcN && q.Text == "" {
 						t.Fatalf("seed %d: накладываемый %q сел на пустую клетку", seed, q.Modifier)
 					}
 					lo, hi := modifierWindow(q.Modifier, len(th.Questions))
-					if qi < lo || qi > hi {
+					if len(th.Questions) == srcN && (qi < lo || qi > hi) {
 						t.Fatalf("seed %d: %q на позиции %d, окно [%d;%d]", seed, q.Modifier, qi, lo, hi)
 					}
 				}
@@ -137,6 +141,36 @@ func TestOverlayModifiersNeverEatQuestions(t *testing.T) {
 			if withMod != 5 {
 				t.Fatalf("seed %d, раунд %d: модификаторов %d, ожидалось 5", seed, ri, withMod)
 			}
+		}
+	}
+}
+
+// Тема короче раунда должна выравниваться бонусной клеткой, а не оставаться
+// куцей: столбцы на табло обязаны быть одной длины.
+func TestShortThemeIsLevelledUpWithBonusCell(t *testing.T) {
+	for seed := int64(1); seed <= 50; seed++ {
+		g := newTestGame(seed)
+		rd := g.pack.Rounds[2]
+		maxN := 0
+		for _, th := range rd.Themes {
+			if len(th.Questions) > maxN {
+				maxN = len(th.Questions)
+			}
+		}
+		for _, th := range rd.Themes {
+			if len(th.Questions) != maxN {
+				t.Fatalf("seed %d: тема %q — %d клеток, у остальных %d", seed, th.Name, len(th.Questions), maxN)
+			}
+		}
+		short := rd.Themes[0]
+		bonuses := 0
+		for _, q := range short.Questions {
+			if q.Text == "" || q.Modifier != "" && q.Answer == "" {
+				bonuses++
+			}
+		}
+		if bonuses != 1 {
+			t.Fatalf("seed %d: в добитой теме %d бонусных клеток, ожидалась 1", seed, bonuses)
 		}
 	}
 }
