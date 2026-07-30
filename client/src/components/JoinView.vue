@@ -47,7 +47,9 @@ function submitScreen() {
       <form v-else-if="mode === 'player'" class="form" @submit.prevent="submitPlayer">
         <label>Ваше имя</label>
         <input v-model="name" maxlength="20" placeholder="Например, Аня" autofocus />
-        <button class="btn btn-gold big" type="submit" :disabled="!name.trim()">Войти в игру</button>
+        <button class="btn btn-gold big" type="submit" :disabled="!name.trim()">
+          Войти в игру
+        </button>
         <button class="link" type="button" @click="mode = 'choose'">← назад</button>
       </form>
 
@@ -55,7 +57,9 @@ function submitScreen() {
       <form v-else-if="mode === 'host'" class="form" @submit.prevent="submitHost">
         <label>Ключ ведущего</label>
         <input v-model="hostKey" type="password" placeholder="по умолчанию: host" autofocus />
-        <button class="btn btn-gold big" type="submit" :disabled="!hostKey.trim()">Начать вести</button>
+        <button class="btn btn-gold big" type="submit" :disabled="!hostKey.trim()">
+          Начать вести
+        </button>
         <button class="link" type="button" @click="mode = 'choose'">← назад</button>
       </form>
 
@@ -63,7 +67,9 @@ function submitScreen() {
       <form v-else class="form" @submit.prevent="submitScreen">
         <label>Ключ ведущего</label>
         <input v-model="screenKey" type="password" placeholder="по умолчанию: host" autofocus />
-        <button class="btn btn-gold big" type="submit" :disabled="!screenKey.trim()">Включить табло</button>
+        <button class="btn btn-gold big" type="submit" :disabled="!screenKey.trim()">
+          Включить табло
+        </button>
         <button class="link" type="button" @click="mode = 'choose'">← назад</button>
       </form>
 
@@ -92,8 +98,14 @@ function submitScreen() {
   animation: heroin 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes heroin {
-  from { opacity: 0; transform: translateY(18px) scale(0.98); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
+  from {
+    opacity: 0;
+    transform: translateY(18px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 h1 {
   font-size: clamp(30px, 8vw, 46px);
@@ -117,15 +129,24 @@ h1 {
   background: var(--panel-strong);
   border: 1px solid var(--border);
   box-shadow: var(--ring);
-  transition: transform 0.16s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.2s, border-color 0.2s;
+  transition:
+    transform 0.16s cubic-bezier(0.2, 0.8, 0.2, 1),
+    box-shadow 0.2s,
+    border-color 0.2s;
 }
 .role:hover {
   transform: translateY(-4px) scale(1.02);
   border-color: var(--gold);
   box-shadow: 0 18px 40px rgba(246, 201, 69, 0.25);
 }
-.role.host:hover { border-color: var(--blue); box-shadow: 0 18px 40px rgba(110, 168, 255, 0.28); }
-.role.screen:hover { border-color: var(--cyan); box-shadow: 0 18px 40px rgba(95, 224, 208, 0.28); }
+.role.host:hover {
+  border-color: var(--blue);
+  box-shadow: 0 18px 40px rgba(110, 168, 255, 0.28);
+}
+.role.screen:hover {
+  border-color: var(--cyan);
+  box-shadow: 0 18px 40px rgba(95, 224, 208, 0.28);
+}
 .emoji {
   font-size: 38px;
   filter: drop-shadow(0 4px 12px rgba(0, 0, 0, 0.4));

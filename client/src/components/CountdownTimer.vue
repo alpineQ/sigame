@@ -45,7 +45,9 @@ onUnmounted(stop);
 const R = 30;
 const C = 2 * Math.PI * R;
 const seconds = computed(() => Math.ceil(ms.value / 1000));
-const frac = computed(() => (maxMs.value > 0 ? Math.min(1, Math.max(0, ms.value / maxMs.value)) : 0));
+const frac = computed(() =>
+  maxMs.value > 0 ? Math.min(1, Math.max(0, ms.value / maxMs.value)) : 0,
+);
 const dashoffset = computed(() => C * (1 - frac.value));
 const urgent = computed(() => ms.value <= 5000 && ms.value > 0);
 const paused = computed(() => props.timer && !props.timer.running);
@@ -94,7 +96,9 @@ const paused = computed(() => props.timer && !props.timer.running);
   stroke: var(--blue);
   stroke-width: 6;
   stroke-linecap: round;
-  transition: stroke-dashoffset 0.2s linear, stroke 0.3s;
+  transition:
+    stroke-dashoffset 0.2s linear,
+    stroke 0.3s;
   filter: drop-shadow(0 0 6px rgba(110, 168, 255, 0.7));
 }
 .mid {
@@ -132,7 +136,12 @@ const paused = computed(() => props.timer && !props.timer.running);
   color: #ffd7dd;
 }
 @keyframes tpulse {
-  0%, 100% { transform: scale(1); }
-  50% { transform: scale(1.09); }
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.09);
+  }
 }
 </style>

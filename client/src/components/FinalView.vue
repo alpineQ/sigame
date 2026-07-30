@@ -32,9 +32,7 @@ function submitAnswer() {
   if (answerInput.value.trim()) finalAnswer(answerInput.value.trim());
 }
 
-const sortedResults = computed(() =>
-  [...props.final.players].sort((a, b) => b.score - a.score),
-);
+const sortedResults = computed(() => [...props.final.players].sort((a, b) => b.score - a.score));
 const winnerScore = computed(() => sortedResults.value[0]?.score ?? 0);
 </script>
 
@@ -66,7 +64,9 @@ const winnerScore = computed(() => sortedResults.value[0]?.score ?? 0);
 
     <!-- 2. Ставки -->
     <section v-else-if="final.phase === 'wager'" class="stage panel">
-      <p class="active-theme">Тема финала: <b>{{ final.activeTheme }}</b></p>
+      <p class="active-theme">
+        Тема финала: <b>{{ final.activeTheme }}</b>
+      </p>
 
       <!-- игрок -->
       <div v-if="isPlayer" class="wager-box">
@@ -94,7 +94,11 @@ const winnerScore = computed(() => sortedResults.value[0]?.score ?? 0);
             </span>
           </div>
         </div>
-        <button v-if="isHost" class="btn btn-gold" @click="hostAction({ a: 'revealFinalQuestion' })">
+        <button
+          v-if="isHost"
+          class="btn btn-gold"
+          @click="hostAction({ a: 'revealFinalQuestion' })"
+        >
           Показать вопрос →
         </button>
       </div>
@@ -108,7 +112,12 @@ const winnerScore = computed(() => sortedResults.value[0]?.score ?? 0);
       <p class="qtext">{{ final.text }}</p>
 
       <div v-if="isPlayer" class="answer-box">
-        <input v-model="answerInput" class="txt" placeholder="Ваш ответ…" @keyup.enter="submitAnswer" />
+        <input
+          v-model="answerInput"
+          class="txt"
+          placeholder="Ваш ответ…"
+          @keyup.enter="submitAnswer"
+        />
         <button class="btn btn-gold" @click="submitAnswer">Ответить</button>
       </div>
 
@@ -121,14 +130,18 @@ const winnerScore = computed(() => sortedResults.value[0]?.score ?? 0);
             </span>
           </div>
         </div>
-        <button v-if="isHost" class="btn btn-gold" @click="hostAction({ a: 'toJudging' })">К судейству →</button>
+        <button v-if="isHost" class="btn btn-gold" @click="hostAction({ a: 'toJudging' })">
+          К судейству →
+        </button>
       </div>
     </section>
 
     <!-- 4. Судейство (ведущий) -->
     <section v-else-if="final.phase === 'judging'" class="stage panel">
       <p class="active-theme">{{ final.activeTheme }}</p>
-      <p v-if="final.answer" class="answer-reveal">Правильный ответ: <b>{{ final.answer }}</b></p>
+      <p v-if="final.answer" class="answer-reveal">
+        Правильный ответ: <b>{{ final.answer }}</b>
+      </p>
       <div class="judge-list">
         <div v-for="p in final.players" :key="p.id" class="judge-row">
           <div class="jinfo">
@@ -152,7 +165,9 @@ const winnerScore = computed(() => sortedResults.value[0]?.score ?? 0);
               ✗ −{{ p.wager }}
             </button>
           </div>
-          <span v-else class="jwaitres">{{ p.result ? (p.result === 'right' ? '✓' : '✗') : '…' }}</span>
+          <span v-else class="jwaitres">{{
+            p.result ? (p.result === 'right' ? '✓' : '✗') : '…'
+          }}</span>
         </div>
       </div>
       <button v-if="isHost" class="btn btn-gold" @click="hostAction({ a: 'revealFinalAnswer' })">
@@ -162,7 +177,9 @@ const winnerScore = computed(() => sortedResults.value[0]?.score ?? 0);
 
     <!-- 5. Итоги -->
     <section v-else class="stage panel">
-      <p class="answer-reveal">Ответ: <b>{{ final.answer }}</b></p>
+      <p class="answer-reveal">
+        Ответ: <b>{{ final.answer }}</b>
+      </p>
       <div class="results">
         <div
           v-for="(p, i) in sortedResults"
@@ -179,7 +196,9 @@ const winnerScore = computed(() => sortedResults.value[0]?.score ?? 0);
           <span class="rscore">{{ p.score }}</span>
         </div>
       </div>
-      <button v-if="isHost" class="btn" @click="hostAction({ a: 'resetFinal' })">Сыграть финал заново</button>
+      <button v-if="isHost" class="btn" @click="hostAction({ a: 'resetFinal' })">
+        Сыграть финал заново
+      </button>
     </section>
   </div>
 </template>
@@ -228,7 +247,10 @@ const winnerScore = computed(() => sortedResults.value[0]?.score ?? 0);
   background: linear-gradient(135deg, rgba(110, 168, 255, 0.2), rgba(110, 168, 255, 0.05));
   border: 1px solid var(--border);
   color: var(--text);
-  transition: border-color 0.15s, transform 0.12s, opacity 0.25s;
+  transition:
+    border-color 0.15s,
+    transform 0.12s,
+    opacity 0.25s;
 }
 .theme-card:hover:not(:disabled) {
   border-color: var(--red);

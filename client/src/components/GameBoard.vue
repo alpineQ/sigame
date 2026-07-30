@@ -42,13 +42,27 @@ const emit = defineEmits<{ pick: [th: number, q: number] }>();
   align-items: stretch;
   animation: rowin 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
-.row:nth-child(2) { animation-delay: 0.06s; }
-.row:nth-child(3) { animation-delay: 0.12s; }
-.row:nth-child(4) { animation-delay: 0.18s; }
-.row:nth-child(5) { animation-delay: 0.24s; }
+.row:nth-child(2) {
+  animation-delay: 0.06s;
+}
+.row:nth-child(3) {
+  animation-delay: 0.12s;
+}
+.row:nth-child(4) {
+  animation-delay: 0.18s;
+}
+.row:nth-child(5) {
+  animation-delay: 0.24s;
+}
 @keyframes rowin {
-  from { opacity: 0; transform: translateY(14px); }
-  to { opacity: 1; transform: translateY(0); }
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 .theme {
   display: flex;
@@ -83,16 +97,28 @@ const emit = defineEmits<{ pick: [th: number, q: number] }>();
     radial-gradient(120% 140% at 50% -30%, rgba(110, 168, 255, 0.35), transparent 60%),
     linear-gradient(180deg, #1a2c5e, #0c1636);
   border: 1px solid var(--border-str);
-  box-shadow: var(--ring), 0 8px 22px rgba(0, 0, 0, 0.35);
-  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.55), 0 0 18px rgba(246, 201, 69, 0.25);
-  transition: transform 0.16s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.2s, border-color 0.2s;
+  box-shadow:
+    var(--ring),
+    0 8px 22px rgba(0, 0, 0, 0.35);
+  text-shadow:
+    0 2px 10px rgba(0, 0, 0, 0.55),
+    0 0 18px rgba(246, 201, 69, 0.25);
+  transition:
+    transform 0.16s cubic-bezier(0.2, 0.8, 0.2, 1),
+    box-shadow 0.2s,
+    border-color 0.2s;
 }
 /* золотой блик, пробегающий при наведении */
 .cell::after {
   content: '';
   position: absolute;
   inset: 0;
-  background: linear-gradient(115deg, transparent 30%, rgba(255, 255, 255, 0.35) 50%, transparent 70%);
+  background: linear-gradient(
+    115deg,
+    transparent 30%,
+    rgba(255, 255, 255, 0.35) 50%,
+    transparent 70%
+  );
   transform: translateX(-120%);
   transition: transform 0.6s ease;
 }
@@ -100,10 +126,16 @@ const emit = defineEmits<{ pick: [th: number, q: number] }>();
   transform: translateY(-5px) scale(1.04);
   border-color: var(--gold);
   color: #fff;
-  box-shadow: 0 20px 44px rgba(246, 201, 69, 0.4), 0 0 0 1px rgba(246, 201, 69, 0.5);
+  box-shadow:
+    0 20px 44px rgba(246, 201, 69, 0.4),
+    0 0 0 1px rgba(246, 201, 69, 0.5);
 }
-.cell.clickable:hover::after { transform: translateX(120%); }
-.cell.clickable:active { transform: translateY(-1px) scale(1.01); }
+.cell.clickable:hover::after {
+  transform: translateX(120%);
+}
+.cell.clickable:active {
+  transform: translateY(-1px) scale(1.01);
+}
 .cell.taken {
   color: var(--text-dim);
   background: rgba(255, 255, 255, 0.02);

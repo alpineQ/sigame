@@ -195,7 +195,11 @@ export function setMuted(v: boolean): void {
   if (v) {
     if (musicEl) musicEl.pause();
   } else if (audio.unlocked) {
-    if (musicEl) void musicEl.play().then(() => fade(musicEl!, targetMusicVolume(), 400)).catch(() => {});
+    if (musicEl)
+      void musicEl
+        .play()
+        .then(() => fade(musicEl!, targetMusicVolume(), 400))
+        .catch(() => {});
     else if (desired) startTrack(desired.track, desired.gain);
   }
 }

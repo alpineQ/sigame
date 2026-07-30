@@ -48,7 +48,11 @@ const roundName = computed(() => game.value?.rounds[game.value.roundIndex]?.name
     </main>
 
     <section class="scorewrap">
-      <ScoreBoard :players="game.players" :controls="false" :active-id="game.current?.buzzedBy?.id" />
+      <ScoreBoard
+        :players="game.players"
+        :controls="false"
+        :active-id="game.current?.buzzedBy?.id"
+      />
     </section>
 
     <QuestionView
@@ -147,8 +151,14 @@ const roundName = computed(() => game.value?.rounds[game.value.roundIndex]?.name
   animation: pop 0.4s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 @keyframes pop {
-  from { opacity: 0; transform: scale(0.94); }
-  to { opacity: 1; transform: scale(1); }
+  from {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
 }
 .unlock-emoji {
   font-size: 52px;
