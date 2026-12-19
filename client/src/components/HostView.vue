@@ -4,6 +4,7 @@ import { hostAction, state } from '../socket';
 import GameBoard from './GameBoard.vue';
 import ScoreBoard from './ScoreBoard.vue';
 import QuestionView from './QuestionView.vue';
+import SoundControl from './SoundControl.vue';
 import FinalView from './FinalView.vue';
 
 // Звук и медиа выводит роль «Экран» (табло); пульт ведущего молчит.
@@ -47,6 +48,7 @@ function shutdown() {
         </div>
       </div>
       <div class="right">
+        <SoundControl />
         <button class="btn reset-btn" @click="resetGame">🔄 Новая игра</button>
         <button class="btn stop-btn" :disabled="shuttingDown" @click="shutdown">
           {{ shuttingDown ? '⏻ Сервер выключен' : '⏻ Выключить сервер' }}

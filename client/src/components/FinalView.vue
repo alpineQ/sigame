@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import type { FinalState } from '@sigame/shared';
 import { finalAnswer, hostAction, state, wager } from '../socket';
+import PlaybackControl from './PlaybackControl.vue';
 
 const props = withDefaults(
   defineProps<{ final: FinalState; isHost: boolean; screen?: boolean }>(),
@@ -45,7 +46,7 @@ const winnerScore = computed(() => sortedResults.value[0]?.score ?? 0);
 
     <!-- 1. Выбор темы -->
     <section v-if="final.phase === 'themeSelect'" class="stage panel">
-      <p class="hint">Уберите две темы из трёх — останется одна.</p>
+      <p class="hint">Убирайте темы, пока не останется одна.</p>
       <div class="themes">
         <button
           v-for="(t, i) in final.themes"
@@ -108,7 +109,10 @@ const winnerScore = computed(() => sortedResults.value[0]?.score ?? 0);
     <section v-else-if="final.phase === 'question'" class="stage panel">
       <p class="active-theme">{{ final.activeTheme }}</p>
       <img v-if="final.image && !isHost" :src="media(final.image)" class="qmedia" alt="" />
-      <div v-else-if="final.image" class="onscreen">🖥️ Медиа — на экране</div>
+      <PlaybackControl v-if="isHost" />
+      <div v-if="(isHost && final.image) || (!screen && final.video)" class="onscreen">
+        🖥️ Медиа — на экране
+      </div>
       <p class="qtext">{{ final.text }}</p>
 
       <div v-if="isPlayer" class="answer-box">
@@ -177,6 +181,14 @@ const winnerScore = computed(() => sortedResults.value[0]?.score ?? 0);
 
     <!-- 5. Итоги -->
     <section v-else class="stage panel">
+      <PlaybackControl v-if="isHost" />
+      <img
+        v-for="(id, i) in final.answerImages"
+        :key="i"
+        class="qmedia"
+        :src="media(id)"
+        alt="Ответ"
+      />
       <p class="answer-reveal">
         Ответ: <b>{{ final.answer }}</b>
       </p>

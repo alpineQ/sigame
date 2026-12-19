@@ -4,6 +4,8 @@ import type { CurrentQuestion, PublicPlayer } from '@sigame/shared';
 import CountdownTimer from './CountdownTimer.vue';
 import InteractiveQuestion from './InteractiveQuestion.vue';
 import QuestionGallery from './QuestionGallery.vue';
+import PlaybackControl from './PlaybackControl.vue';
+import { state } from '../socket';
 
 const props = withDefaults(
   defineProps<{
@@ -129,6 +131,7 @@ const loseVal = computed(() => (mod.value === 'noRisk' ? 0 : winVal.value));
         <span class="tag">Подсказка ведущему</span>
         <span class="ha-text">{{ current.comments }}</span>
       </div>
+      <PlaybackControl v-if="isHost" />
       <InteractiveQuestion
         v-if="current.submissionId"
         :key="current.submissionId"
@@ -148,20 +151,15 @@ const loseVal = computed(() => (mod.value === 'noRisk' ? 0 : winVal.value));
               :images="current.images"
             />
             <img v-else-if="current.image" :src="media(current.image)" class="q-media" alt="" />
-            <video
-              v-if="current.video"
-              :src="media(current.video)"
-              class="q-media"
-              controls
-              autoplay
-            />
-            <audio
-              v-if="current.audio"
-              :src="media(current.audio)"
-              controls
-              autoplay
-              class="q-audio"
-            />
+            <p v-else-if="state.game?.playback?.status === 'error'" class="q-text">
+              Ведущий перезапустит показ
+            </p>
+            <p v-else-if="!revealed && !current.text && current.audio" class="q-text">
+              ♫ {{ current.theme }}
+            </p>
+            <p v-else-if="!revealed && !current.text && current.video" class="q-text">
+              {{ current.theme }}
+            </p>
           </template>
           <div v-else-if="hasQMedia" class="q-onscreen">🖥️ Медиа — на экране</div>
           <p v-if="current.text" class="q-text">{{ current.text }}</p>
@@ -237,20 +235,6 @@ const loseVal = computed(() => (mod.value === 'noRisk' ? 0 : winVal.value));
                 :src="media(id)"
                 class="a-media"
                 alt=""
-              />
-              <video
-                v-if="current.answerVideo"
-                :src="media(current.answerVideo)"
-                class="a-media"
-                controls
-                autoplay
-              />
-              <audio
-                v-if="current.answerAudio"
-                :src="media(current.answerAudio)"
-                controls
-                autoplay
-                class="q-audio"
               />
             </template>
             <div v-else-if="hasAMedia" class="q-onscreen">🖥️ Медиа ответа — на экране</div>
@@ -585,9 +569,6 @@ const loseVal = computed(() => (mod.value === 'noRisk' ? 0 : winVal.value));
   max-height: 46vh;
   border-radius: 14px;
   border: 1px solid var(--border);
-}
-.q-audio {
-  width: 100%;
 }
 .q-onscreen {
   padding: 10px 18px;

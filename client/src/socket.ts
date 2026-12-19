@@ -88,6 +88,10 @@ function scheduleReconnect() {
   }, 1000);
 }
 
+export function reportPlayback(mediaId: string, event: 'playing' | 'ended' | 'error') {
+  send({ t: 'mediaEvent', mediaId, event });
+}
+
 function send(msg: ClientMessage) {
   if (ws && ws.readyState === WebSocket.OPEN) {
     ws.send(JSON.stringify(msg));

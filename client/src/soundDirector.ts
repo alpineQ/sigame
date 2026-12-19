@@ -7,9 +7,14 @@
 import { watch } from 'vue';
 import type { GameState } from '@sigame/shared';
 import { state } from './socket';
-import { playMusic, playSfx, stopMusic } from './sound';
+import { audio, playMusic, playSfx, setMusicMode, setMuted, setVolume, stopMusic } from './sound';
 
 type QResolve = 'right' | 'wrong' | 'timeup' | null;
+
+// Не занимать второй медиаканал телевизора фоном или звуковыми эффектами.
+function playingMedia(g: GameState) {
+  return g.playback && !['ended', 'buzzed', 'error'].includes(g.playback.status);
+}
 
 function qid(g: GameState): string | null {
   const c = g.current;
@@ -34,6 +39,10 @@ function scoreDelta(prev: GameState, next: GameState): { up: boolean; down: bool
 }
 
 function react(prev: GameState, g: GameState): void {
+  if (playingMedia(g)) {
+    stopMusic(true);
+    return;
+  }
   // --- Смена раунда ---
   if (g.roundIndex !== prev.roundIndex) {
     playSfx('round');
@@ -80,7 +89,7 @@ function react(prev: GameState, g: GameState): void {
   else if (resolve === 'timeup') playSfx('timeup');
 
   // --- Финал: раскрыты итоги → аплодисменты ---
-  if (g.final?.phase === 'done' && prev.final?.phase !== 'done') {
+  if (g.final?.phase === 'done' && prev.final?.phase !== 'done' && !g.final.answerVideo) {
     playSfx('applause');
   }
 
@@ -89,8 +98,17 @@ function react(prev: GameState, g: GameState): void {
 
 /** Подобрать фоновую музыку под текущий экран. */
 function updateMusic(g: GameState): void {
+  if (playingMedia(g)) {
+    stopMusic(true);
+    return;
+  }
+  if (audio.musicMode === 'off') {
+    stopMusic();
+    return;
+  }
+  const lobby = 'lobby';
   // Итоги финала — глушим музыку, чтобы звучали аплодисменты.
-  if (g.final && g.final.phase === 'done') {
+  if (g.final && (g.final.phase === 'done' || (g.final.phase === 'question' && g.final.video))) {
     stopMusic();
     return;
   }
@@ -102,7 +120,7 @@ function updateMusic(g: GameState): void {
   // Во время вопроса приглушаем; если у вопроса есть своё аудио/видео —
   // глушим фон полностью, чтобы он не мешал медиа пака.
   if (!g.current) {
-    playMusic('lobby', 1);
+    playMusic(lobby, 1);
     return;
   }
   const hasOwnMedia = !!(
@@ -111,17 +129,28 @@ function updateMusic(g: GameState): void {
     g.current.answerAudio ||
     g.current.answerVideo
   );
-  playMusic('lobby', hasOwnMedia ? 0 : 0.4);
+  playMusic(lobby, hasOwnMedia ? 0 : 0.4);
 }
 
-/** Подключить диспетчер к реактивному состоянию (вызывать на экране ведущего). */
+/** Звук воспроизводится на табло, настройки приходят с пульта ведущего. */
 export function useSoundDirector(): void {
+  watch(
+    () => audio.musicMode,
+    () => {
+      if (state.game) updateMusic(state.game);
+    },
+  );
   watch(
     () => state.game,
     (g, prev) => {
       if (!g) {
         stopMusic();
         return;
+      }
+      if (g.sound) {
+        if (audio.volume !== g.sound.volume / 100) setVolume(g.sound.volume / 100);
+        if (audio.muted !== g.sound.muted) setMuted(g.sound.muted);
+        if (audio.musicMode !== g.sound.music) setMusicMode(g.sound.music);
       }
       if (!prev) {
         updateMusic(g); // первый снапшот — просто завести музыку, без эффектов

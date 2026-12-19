@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { ref } from 'vue';
 import { joinHost, joinPlayer, joinScreen, savedName, state } from '../socket';
+import { prepareScreen } from '../playback';
+import { unlock } from '../sound';
 
 const mode = ref<'choose' | 'player' | 'host' | 'screen'>('choose');
 const name = ref(savedName());
@@ -14,7 +16,10 @@ function submitHost() {
   if (hostKey.value.trim()) joinHost(hostKey.value.trim());
 }
 function submitScreen() {
-  if (screenKey.value.trim()) joinScreen(screenKey.value.trim());
+  if (!screenKey.value.trim()) return;
+  unlock();
+  prepareScreen();
+  joinScreen(screenKey.value.trim());
 }
 </script>
 
