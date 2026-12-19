@@ -5,9 +5,11 @@ client/dist/
 # Паки вопросов и медиа конкретных игр — не часть движка
 *.siq
 _selected/
+_media/
 
 # Сборки и локальные артефакты
 *.exe
 *.exe~
 svoya-igra
+/svoyaigra
 .claude/settings.local.json
