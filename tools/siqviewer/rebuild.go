@@ -11,14 +11,17 @@ import (
 
 // customQ is a hand-written question injected into a target theme (not pulled
 // from any source pack) — used for the final and for filling short themes.
-// If image is set, it's a picture question loaded from disk (relative to the
-// rebuild -media dir); otherwise question holds the text.
+// The media fields name files under the rebuild -media dir; they are bundled
+// into the pack alongside the text, so a question can play a track while its
+// answer shows the clip it came from.
 type customQ struct {
-	question string // question text shown to players
-	image    string // disk image filename (picture question); overrides question
-	answer   string // reveal text shown after (optional)
-	right    string // correct answer
-	qtype    string // optional question type attribute
+	question    string // question text shown to players
+	image       string // disk image filename shown with the question
+	audio       string // disk audio filename played with the question
+	answer      string // reveal text shown after (optional)
+	answerVideo string // disk video filename played on the reveal
+	right       string // correct answer
+	qtype       string // optional question type attribute
 }
 
 // planTheme is one target theme: its questions come from one or more source
@@ -245,6 +248,63 @@ func rebuildPlans() []planPack {
 							question: "Итог дела оценивают только после его завершения, а не заранее.",
 							right:    "Цыплят по осени считают",
 						}}},
+						// Угадайка на слух: играет 30-секундный отрезок, на показе
+						// ответа крутится сам ролик. Сложность у всех вопросов одна —
+						// отсюда flatRanks, иначе лесенка выдумает несуществующий
+						// градиент. Дистракторы держат один признак от правильного
+						// варианта и ломают другой, чтобы догадаться можно было
+						// только по характеру музыки, а не по нелепости формулировки.
+						{name: "Музыка, под которую удобно…", take: 7, ranks: flatRanks(7), custom: []customQ{
+							{
+								question:    "Что за ролик звучит?\n\n1. Помидор крутится под военный марш XIX века\n2. Помидор крутится под аристократическую музыку XVIII века\n3. Огурец крутится под аристократическую музыку XVIII века\n4. Помидор медленно вращается под церковный хорал",
+								audio:       "udobno-pomidor.mp3",
+								answer:      "«помидор крутится под аристократическую музыку 18-го века»",
+								answerVideo: "udobno-pomidor.mp4",
+								right:       "2 — помидор крутится под аристократическую музыку 18-го века",
+							},
+							{
+								question:    "Что за ролик звучит?\n\n1. Банан крутится под шансон из маршрутки\n2. Ананас крутится под молодёжный трек XXI века\n3. Банан пляшет под народную плясовую\n4. Банан крутится под молодёжный трек XXI века",
+								audio:       "udobno-banan.mp3",
+								answer:      "«банан крутится под молодёжный трек 21-го века»",
+								answerVideo: "udobno-banan.mp4",
+								right:       "4 — банан крутится под молодёжный трек 21-го века",
+							},
+							{
+								question:    "Что за ролик звучит?\n\n1. Музыка, под которую удобно думать, что ты атомная бомба\n2. Музыка, под которую удобно думать, что ты падающий спутник\n3. Музыка, под которую удобно думать, что ты последний рыцарь на поле боя\n4. Музыка, под которую удобно идти против ветра в замедленной съёмке",
+								audio:       "udobno-bomba.mp3",
+								answer:      "«музыка под которую удобно думать что ты атомная бомба»",
+								answerVideo: "udobno-bomba.mp4",
+								right:       "1 — музыка, под которую удобно думать, что ты атомная бомба",
+							},
+							{
+								question:    "Что за ролик звучит?\n\n1. Трагическая музыка, под которую удобно думать, что ты остывший чай\n2. Трагическая музыка, под которую удобно думать, что ты последний лист на дереве\n3. Трагическая музыка, под которую удобно думать, что ты линолеум\n4. Трагическая музыка, под которую удобно думать, что ты забытый в поле трактор",
+								audio:       "udobno-linoleum.mp3",
+								answer:      "«трагическая музыка под которую удобно думать что ты линолеум»",
+								answerVideo: "udobno-linoleum.mp4",
+								right:       "3 — трагическая музыка, под которую удобно думать, что ты линолеум",
+							},
+							{
+								question:    "Что за ролик звучит?\n\n1. Грустная тыква стоит, но вдруг приходит весёлый горох\n2. Весёлая тыква стоит, но вдруг приходит грустный горох\n3. Весёлый горох стоит, но вдруг приходит грустная тыква\n4. Весёлая свёкла идёт, но вдруг встречает злой кабачок",
+								audio:       "udobno-tykva.mp3",
+								answer:      "«Веселая тыква стоит, но вдруг приходит грустный горох»",
+								answerVideo: "udobno-tykva.mp4",
+								right:       "2 — весёлая тыква стоит, но вдруг приходит грустный горох",
+							},
+							{
+								question:    "Что за ролик звучит?\n\n1. Позитивная музыка, под которую удобно думать, что ты посудомоечная машина\n2. Позитивная музыка, под которую удобно думать, что ты пылесос\n3. Позитивная музыка, под которую удобно думать, что ты микроволновка на последних секундах\n4. Позитивная музыка, под которую удобно думать, что ты стиральная машина",
+								audio:       "udobno-stiralka.mp3",
+								answer:      "«позитивная музыка под которую удобно думать что ты стиральная машина»",
+								answerVideo: "udobno-stiralka.mp4",
+								right:       "4 — позитивная музыка, под которую удобно думать, что ты стиральная машина",
+							},
+							{
+								question:    "Что за ролик звучит?\n\n1. Музыка, под которую удобно думать, что ты холодильник в студенческой общаге\n2. Музыка, под которую удобно думать, что ты омский холодильник\n3. Музыка, под которую удобно думать, что ты иркутский холодильник\n4. Музыка, под которую удобно думать, что ты иркутский трамвай",
+								audio:       "udobno-holodilnik.mp3",
+								answer:      "«музыка под которую удобно думать что ты Иркутский холодильник»",
+								answerVideo: "udobno-holodilnik.mp4",
+								right:       "3 — музыка, под которую удобно думать, что ты Иркутский холодильник",
+							},
+						}},
 					},
 				},
 			},
@@ -279,47 +339,66 @@ var xmlTextReplacer = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;"
 
 func xmlText(s string) string { return xmlTextReplacer.Replace(s) }
 
-// synthQuestion builds a Question from hand-written text (v5 content model),
-// with no media references.
-func synthQuestion(c customQ) Question {
-	var inner strings.Builder
-	inner.WriteString(`<params><param name="question" type="content"><item>`)
-	inner.WriteString(xmlText(c.question))
-	inner.WriteString(`</item></param>`)
-	if c.answer != "" {
-		inner.WriteString(`<param name="answer" type="content"><item>`)
-		inner.WriteString(xmlText(c.answer))
-		inner.WriteString(`</item></param>`)
-	}
-	inner.WriteString(`</params>`)
-	if c.right != "" {
-		inner.WriteString(`<right><answer>` + xmlText(c.right) + `</answer></right>`)
-	}
-	return Question{inner: inner.String(), rawType: c.qtype}
-}
+// synthQuestion builds a Question from a hand-written customQ (v5 content
+// model), returning it alongside any disk media it pulled in, keyed by the
+// logical path the file takes inside the pack. Media comes first in each
+// param so the player hears or sees it above the accompanying text.
+func synthQuestion(c customQ, mediaDir string) (Question, map[string][]byte, error) {
+	ext := map[string][]byte{}
+	var logicals []string
 
-// synthImageQuestion builds a picture question from a disk image, returning the
-// Question plus the image bytes keyed by its in-pack logical path.
-func synthImageQuestion(c customQ, mediaDir string) (Question, map[string][]byte, error) {
-	data, err := os.ReadFile(filepath.Join(mediaDir, c.image))
-	if err != nil {
-		return Question{}, nil, err
+	// ref loads a disk file into the pack and returns the <item> that points at
+	// it. The in-pack folder is the one siqpack resolves that kind against.
+	ref := func(kind, folder, file string) (string, error) {
+		data, err := os.ReadFile(filepath.Join(mediaDir, file))
+		if err != nil {
+			return "", err
+		}
+		name := filepath.Base(file)
+		logical := folder + "/" + name
+		ext[logical] = data
+		logicals = append(logicals, logical)
+		return `<item type="` + kind + `" isRef="True">` + xmlText(name) + `</item>`, nil
 	}
-	name := filepath.Base(c.image)
-	logical := "Images/" + name
-	var inner strings.Builder
-	inner.WriteString(`<params><param name="question" type="content"><item type="image" isRef="True">`)
-	inner.WriteString(xmlText(name))
-	inner.WriteString(`</item></param>`)
+
+	var question, answer strings.Builder
+	for _, m := range []struct {
+		file, kind, folder string
+		into               *strings.Builder
+	}{
+		{c.image, "image", "Images", &question},
+		{c.audio, "audio", "Audio", &question},
+		{c.answerVideo, "video", "Video", &answer},
+	} {
+		if m.file == "" {
+			continue
+		}
+		item, err := ref(m.kind, m.folder, m.file)
+		if err != nil {
+			return Question{}, nil, err
+		}
+		m.into.WriteString(item)
+	}
+	if c.question != "" {
+		question.WriteString(`<item>` + xmlText(c.question) + `</item>`)
+	}
 	if c.answer != "" {
-		inner.WriteString(`<param name="answer" type="content"><item>` + xmlText(c.answer) + `</item></param>`)
+		answer.WriteString(`<item>` + xmlText(c.answer) + `</item>`)
+	}
+
+	var inner strings.Builder
+	inner.WriteString(`<params><param name="question" type="content">`)
+	inner.WriteString(question.String())
+	inner.WriteString(`</param>`)
+	if answer.Len() > 0 {
+		inner.WriteString(`<param name="answer" type="content">` + answer.String() + `</param>`)
 	}
 	inner.WriteString(`</params>`)
 	if c.right != "" {
 		inner.WriteString(`<right><answer>` + xmlText(c.right) + `</answer></right>`)
 	}
-	q := Question{inner: inner.String(), rawType: c.qtype, logicals: []string{logical}}
-	return q, map[string][]byte{logical: data}, nil
+	q := Question{inner: inner.String(), rawType: c.qtype, logicals: logicals}
+	return q, ext, nil
 }
 
 // qItem is a question plus any disk-loaded media it references.
@@ -378,16 +457,12 @@ func buildRebuild(src *Pack, pp planPack, mediaDir string) (*exportResult, error
 				items = kept
 			}
 			for _, c := range pt.custom {
-				if c.image != "" {
-					q, ext, err := synthImageQuestion(c, mediaDir)
-					if err != nil {
-						warnings = append(warnings, fmt.Sprintf("тема %q: не удалось загрузить картинку %q: %v", pt.name, c.image, err))
-						continue
-					}
-					items = append(items, qItem{q: q, ext: ext})
-				} else {
-					items = append(items, qItem{q: synthQuestion(c)})
+				q, ext, err := synthQuestion(c, mediaDir)
+				if err != nil {
+					warnings = append(warnings, fmt.Sprintf("тема %q: не удалось загрузить медиа: %v", pt.name, err))
+					continue
 				}
+				items = append(items, qItem{q: q, ext: ext})
 			}
 			if len(items) > pt.take {
 				items = items[:pt.take] // trim overlong themes (keep first N)
