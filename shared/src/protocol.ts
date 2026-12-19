@@ -1,5 +1,4 @@
-// Общий протокол WebSocket между клиентом (Vue) и сервером (Node).
-// Импортируется обеими сторонами как `@sigame/shared`.
+// Протокол WebSocket между клиентом Vue и сервером Go.
 
 export type Role = 'host' | 'player' | 'screen';
 
@@ -32,13 +31,20 @@ export type QuestionModifier =
   | 'swapScore' //     два игрока меняются счётом
   | 'immunity'; //     следующий неверный ответ игрока не штрафуется
 
+export interface Point {
+  x: number;
+  y: number;
+}
+
 /** Ответ игрока в режиме «отвечают все». */
 export interface AnswerEntry {
   id: string;
   name: string;
   answerSubmitted: boolean;
   answer?: string;
-  result?: 'right' | 'wrong' | null;
+  result?: 'right' | 'wrong' | 'shield' | null;
+  point?: Point;
+  multiplier?: number;
 }
 
 // ---------- Публичное состояние игры (сервер -> все клиенты) ----------
@@ -67,6 +73,14 @@ export interface BoardTheme {
 }
 
 export interface CurrentQuestion {
+  images?: string[];
+  videos?: string[];
+  submissionId?: string;
+  options?: { key: string; text: string }[];
+  isPoint?: boolean;
+  target?: Point & { aspect: number; radius: number };
+  comments?: string;
+  answerImages?: string[];
   r: number;
   th: number;
   q: number;
@@ -119,6 +133,9 @@ export interface FinalPlayerView {
 }
 
 export interface FinalState {
+  video?: string;
+  answerVideo?: string;
+  answerImages?: string[];
   phase: FinalPhase;
   themes: { name: string; eliminated: boolean }[];
   activeTheme?: string | null;
@@ -132,7 +149,25 @@ export interface FinalState {
   myWager?: number | null;
 }
 
+export type PlaybackMode = 'auto' | 'mp4' | 'webm' | 'tv';
+export interface Playback {
+  id: string;
+  file: string;
+  video: boolean;
+  status: 'loading' | 'playing' | 'paused' | 'buzzed' | 'ended' | 'error';
+  mode: PlaybackMode;
+  index: number;
+  count: number;
+}
+export interface SoundSettings {
+  music: 'auto' | 'winter' | 'classic' | 'off';
+  volume: number;
+  muted: boolean;
+}
 export interface GameState {
+  playback?: Playback;
+  screenConnected?: boolean;
+  sound?: SoundSettings;
   packName: string;
   roundIndex: number;
   roundName: string;
@@ -147,9 +182,16 @@ export interface GameState {
 // ---------- Сообщения клиент -> сервер ----------
 
 export type HostAction =
+  | {
+      a: 'media';
+      mediaId: string;
+      command: PlaybackMode | 'pause' | 'resume' | 'replay' | 'skip' | 'clip';
+      index?: number;
+    }
+  | { a: 'sound'; sound: SoundSettings }
   | { a: 'pick'; r: number; th: number; q: number }
   | { a: 'openBuzzer' }
-  | { a: 'accept' }
+  | { a: 'accept'; double?: boolean }
   | { a: 'reject' }
   | { a: 'reveal' }
   | { a: 'close' }
@@ -164,7 +206,7 @@ export type HostAction =
   | { a: 'assignQuestion'; playerId: string } // кот в мешке
   | { a: 'openAllPlay' } //                     отвечают все → сбор ответов
   | { a: 'startAllJudging' } //                 отвечают все → судейство
-  | { a: 'judgeAllPlay'; playerId: string; correct: boolean }
+  | { a: 'judgeAllPlay'; playerId: string; correct: boolean; double?: boolean }
   | { a: 'flipScore'; playerId: string } //     плюс на минус
   | { a: 'grantPoints'; playerId: string; amount: number } // попроси баллов
   | { a: 'grantGift'; playerId: string } //     подарок: цена клетки выбранному игроку
@@ -180,10 +222,12 @@ export type HostAction =
   | { a: 'resetFinal' };
 
 export type ClientMessage =
+  | { t: 'mediaEvent'; mediaId: string; event: 'playing' | 'ended' | 'error' }
   | { t: 'joinHost'; hostKey: string }
   | { t: 'joinScreen'; hostKey: string }
   | { t: 'joinPlayer'; name: string; playerId?: string }
   | { t: 'buzz' }
+  | ({ t: 'interactiveAnswer'; submissionId: string } & (Point | { choice: string }))
   | { t: 'wager'; amount: number }
   | { t: 'finalAnswer'; text: string }
   | { t: 'roundAnswer'; text: string } // ответ в режиме «отвечают все»

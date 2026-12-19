@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/rand"
 	"crypto/sha256"
 	"embed"
@@ -35,16 +36,25 @@ var distFS embed.FS
 // ---------- Формат пакета ----------
 
 type PackQuestion struct {
-	Price       int    `json:"price"`
-	Text        string `json:"text"`
-	Image       string `json:"image"`
-	Audio       string `json:"audio"`
-	Video       string `json:"video"`
-	Answer      string `json:"answer"`
-	AnswerImage string `json:"answerImage"`
-	AnswerAudio string `json:"answerAudio"`
-	AnswerVideo string `json:"answerVideo"`
-	Modifier    string `json:"modifier"`
+	Images         []string
+	Videos         []string
+	Price          int    `json:"price"`
+	Text           string `json:"text"`
+	Image          string `json:"image"`
+	Audio          string `json:"audio"`
+	Video          string `json:"video"`
+	Answer         string `json:"answer"`
+	AnswerImage    string `json:"answerImage"`
+	AnswerImages   []string
+	Comments       string
+	DurationMs     int64
+	Options        []siqpack.Option
+	CorrectOptions map[string]bool
+	Target         *Target
+	ForAll         bool
+	AnswerAudio    string `json:"answerAudio"`
+	AnswerVideo    string `json:"answerVideo"`
+	Modifier       string `json:"modifier"`
 }
 type PackTheme struct {
 	Name      string         `json:"name"`
@@ -71,6 +81,8 @@ type Player struct {
 }
 
 type Current struct {
+	Media            *Playback
+	WaitingForMedia  bool
 	R, Th, Q         int
 	Phase            string
 	BuzzOpen         bool
@@ -83,9 +95,13 @@ type Current struct {
 	Stake            int // ставка для аукциона (модификатор stake); 0 = обычная цена
 	Answers          map[string]string
 	Results          map[string]string
+	Points           map[string]Point
+	Multipliers      map[string]int
+	SubmissionID     string
 }
 
 type Final struct {
+	Media      *Playback
 	Phase      string
 	Eliminated map[int]bool
 	Wagers     map[string]int
@@ -100,7 +116,8 @@ type Conn struct {
 }
 
 type Game struct {
-	mu sync.Mutex
+	sound SoundSettings
+	mu    sync.Mutex
 	// srcPack — пак как он пришёл из .siq, неизменен. pack — раскладка текущей
 	// партии: копия srcPack со вставленными бонусными клетками и модификаторами.
 	// Пересборка всегда идёт от srcPack, иначе бонусные клетки накапливались бы.
@@ -137,6 +154,7 @@ func genID() string {
 
 func NewGame(pack Pack, buzzMs, answerMs int64, hostKey string) *Game {
 	g := &Game{
+		sound:    SoundSettings{Volume: 70, Music: "auto"},
 		srcPack:  pack,
 		byID:     map[string]*Player{},
 		taken:    map[string]bool{},
@@ -207,6 +225,7 @@ func (g *Game) clearTimer() {
 	g.timerGen++
 	if g.current != nil {
 		g.current.TimerEndsAt = 0
+		g.current.WaitingForMedia = false
 	}
 }
 
@@ -220,6 +239,11 @@ func (g *Game) runTimer(ms int64) {
 	g.timerGen++
 	gen := g.timerGen
 	g.current.TimerRemainingMs = ms
+	g.current.WaitingForMedia = g.current.Media.holdsTimer()
+	if g.current.WaitingForMedia {
+		g.current.TimerEndsAt = 0
+		return
+	}
 	g.current.TimerEndsAt = nowMs() + ms
 	time.AfterFunc(time.Duration(ms)*time.Millisecond, func() {
 		g.mu.Lock()
@@ -241,7 +265,7 @@ func (g *Game) onTimeUp() {
 	c.TimerEndsAt = 0
 	c.BuzzOpen = false
 	if c.Modifier == "allPlay" && c.Phase == "allAnswering" {
-		c.Phase = "allJudging"
+		g.startAllJudging()
 		return
 	}
 	if c.Phase == "answering" && c.BuzzedBy != "" {
@@ -252,7 +276,7 @@ func (g *Game) onTimeUp() {
 	}
 	// Окно кнопки истекло, никто не ответил — раскрываем ответ.
 	c.BuzzedBy = ""
-	c.Phase = "answer"
+	g.showAnswer(c)
 	g.taken[qkey(c.R, c.Th, c.Q)] = true
 }
 
@@ -283,13 +307,20 @@ func (g *Game) pick(r, th, q int) {
 	}
 	g.clearTimer()
 	g.current = &Current{
-		R: r, Th: th, Q: q, Phase: "shown", BuzzOpen: false, BuzzedBy: "",
+		Media: newPlayback(question, false),
+		R:     r, Th: th, Q: q, Phase: "shown", BuzzOpen: false, BuzzedBy: "",
 		Locked: map[string]bool{}, TimerEndsAt: 0, TimerRemainingMs: -1, BuzzRemainingMs: -1,
 		Modifier: question.Modifier, Answers: map[string]string{}, Results: map[string]string{},
 	}
 	// Накладываемые модификаторы играются обычной кнопкой; они лишь меняют
 	// расчёт очков или дают бонус за верный ответ.
 	switch g.current.Modifier {
+	case "allPlay":
+		if question.interactive() {
+			g.current.SubmissionID = genID()
+			g.current.Points = make(map[string]Point)
+			g.openAllPlay()
+		}
 	case "", "noRisk", "approxAnswers":
 		g.openBuzzer()
 	}
@@ -308,18 +339,18 @@ func (g *Game) answerValue(c *Current) int {
 }
 
 func (g *Game) openBuzzer() {
-	if g.current == nil {
+	if g.current == nil || g.current.Phase != "shown" || g.current.Modifier == "allPlay" {
 		return
 	}
 	g.current.BuzzOpen = true
 	g.current.BuzzedBy = ""
 	g.current.Phase = "buzzer"
-	g.current.BuzzRemainingMs = g.buzzMs
-	g.runTimer(g.buzzMs)
+	g.current.BuzzRemainingMs = g.duration(g.buzzMs)
+	g.runTimer(g.current.BuzzRemainingMs)
 }
 
 func (g *Game) resetBuzzer() {
-	if g.current == nil {
+	if g.current == nil || g.current.Modifier == "allPlay" || g.current.Phase == "answer" {
 		return
 	}
 	g.clearTimer()
@@ -328,6 +359,9 @@ func (g *Game) resetBuzzer() {
 	g.current.Locked = map[string]bool{}
 	g.current.TimerRemainingMs = -1
 	g.current.Phase = "shown"
+	if p := g.current.Media; p != nil && p.Status == "buzzed" {
+		p.Status = "loading"
+	}
 }
 
 func (g *Game) buzz(playerID string) bool {
@@ -342,6 +376,9 @@ func (g *Game) buzz(playerID string) bool {
 		return false
 	}
 	c.BuzzedBy = playerID
+	if p := c.Media; p.holdsTimer() {
+		p.Status = "buzzed"
+	}
 	c.BuzzOpen = false
 	c.Phase = "answering"
 	// Сохраняем остаток окна кнопки и запускаем отдельный отсчёт на ответ.
@@ -352,18 +389,18 @@ func (g *Game) buzz(playerID string) bool {
 			c.BuzzRemainingMs = 0
 		}
 	}
-	g.runTimer(g.answerMs)
+	g.runTimer(g.duration(g.answerMs))
 	return true
 }
 
-func (g *Game) accept() {
+func (g *Game) accept(double bool) {
 	c := g.current
-	if c == nil || c.BuzzedBy == "" {
+	if c == nil || c.Phase != "answering" || c.BuzzedBy == "" {
 		return
 	}
 	g.clearTimer()
 	if p := g.byID[c.BuzzedBy]; p != nil {
-		p.Score += g.answerValue(c)
+		p.Score += g.answerValue(c) * multiplier(double)
 		// «Приблизительные ответы» — награда за верный ответ, а не за клетку:
 		// право держится до конца раунда.
 		if c.Modifier == "approxAnswers" {
@@ -371,13 +408,13 @@ func (g *Game) accept() {
 		}
 	}
 	g.taken[qkey(c.R, c.Th, c.Q)] = true
-	c.Phase = "answer"
+	g.showAnswer(c)
 	c.BuzzOpen = false
 }
 
 func (g *Game) reject() {
 	c := g.current
-	if c == nil || c.BuzzedBy == "" {
+	if c == nil || c.Phase != "answering" || c.BuzzedBy == "" {
 		return
 	}
 	penalty := g.answerValue(c)
@@ -398,13 +435,16 @@ func (g *Game) reject() {
 	if c.Modifier == "catInBag" || c.Modifier == "stake" {
 		g.clearTimer()
 		c.BuzzOpen = false
-		c.Phase = "answer"
+		g.showAnswer(c)
 		g.taken[qkey(c.R, c.Th, c.Q)] = true
 		return
 	}
 
 	c.BuzzOpen = true
 	c.Phase = "buzzer"
+	if p := c.Media; p != nil && p.Status == "buzzed" {
+		p.Status = "loading"
+	}
 	remaining := c.BuzzRemainingMs
 	if remaining < 0 {
 		remaining = g.buzzMs
@@ -423,8 +463,12 @@ func (g *Game) reveal() {
 		return
 	}
 	g.clearTimer()
+	if c.Phase == "allAnswering" && c.SubmissionID != "" {
+		c.Phase = "allJudging"
+		g.scoreInteractive()
+	}
 	g.taken[qkey(c.R, c.Th, c.Q)] = true
-	c.Phase = "answer"
+	g.showAnswer(c)
 	c.BuzzOpen = false
 }
 
@@ -606,21 +650,24 @@ func insertBonusCell(t *PackTheme, b bonusCell, rnd *mrand.Rand, ladder []int, f
 }
 
 // layoutModifiers раскидывает модификаторы заново под конкретную партию: один
-// и тот же пак каждый раз даёт другую доску. Всё, что пришло из .siq,
-// затирается — источником истины является этот генератор.
+// и тот же пак каждый раз даёт другую доску. Вопросы с одновременным
+// вводом ответа из .siq сохраняют свой режим.
 func (g *Game) layoutModifiers(seed int64) {
 	rnd := mrand.New(mrand.NewSource(seed))
 	g.layoutSeed = seed
 
-	// Копия исходника: то, что пришло из .siq, затирается — источником истины
-	// является этот генератор, а не пак.
+	// Механика ввода ответа из пака имеет приоритет над случайными модификаторами.
 	g.pack = Pack{Name: g.srcPack.Name, FixedPrices: g.srcPack.FixedPrices}
 	for _, rd := range g.srcPack.Rounds {
 		or := PackRound{Name: rd.Name, Final: rd.Final}
 		for _, t := range rd.Themes {
 			ot := PackTheme{Name: t.Name, Questions: append([]PackQuestion(nil), t.Questions...)}
 			for qi := range ot.Questions {
-				ot.Questions[qi].Modifier = ""
+				q := &ot.Questions[qi]
+				q.Modifier = ""
+				if q.interactive() || q.ForAll {
+					q.Modifier = "allPlay"
+				}
 			}
 			or.Themes = append(or.Themes, ot)
 		}
@@ -682,7 +729,10 @@ func (g *Game) layoutModifiers(seed int64) {
 
 		var free []int
 		for _, ti := range rnd.Perm(len(rd.Themes)) {
-			if !filled[ti] {
+			hasAllPlay := slices.ContainsFunc(rd.Themes[ti].Questions, func(q PackQuestion) bool {
+				return q.Modifier == "allPlay"
+			})
+			if !filled[ti] && !hasAllPlay {
 				free = append(free, ti)
 			}
 		}
@@ -716,7 +766,7 @@ func (g *Game) assignQuestion(id string) {
 	c.BuzzedBy = id
 	c.BuzzOpen = false
 	c.Phase = "answering"
-	g.runTimer(g.answerMs)
+	g.runTimer(g.duration(g.answerMs))
 }
 
 func (g *Game) openAllPlay() {
@@ -725,12 +775,12 @@ func (g *Game) openAllPlay() {
 		return
 	}
 	c.Phase = "allAnswering"
-	g.runTimer(g.answerMs)
+	g.runTimer(g.duration(g.answerMs))
 }
 
 func (g *Game) roundAnswer(id, text string) bool {
 	c := g.current
-	if c == nil || c.Modifier != "allPlay" || c.Phase != "allAnswering" {
+	if c == nil || c.Modifier != "allPlay" || c.Phase != "allAnswering" || c.SubmissionID != "" {
 		return false
 	}
 	if _, ok := g.byID[id]; !ok {
@@ -748,11 +798,16 @@ func (g *Game) startAllJudging() {
 	if c == nil || c.Modifier != "allPlay" || c.Phase != "allAnswering" {
 		return
 	}
+	if c.SubmissionID != "" {
+		g.reveal()
+		return
+	}
 	g.clearTimer()
 	c.Phase = "allJudging"
+	c.Media = nil
 }
 
-func (g *Game) judgeAllPlay(id string, correct bool) {
+func (g *Game) judgeAllPlay(id string, correct, double bool) {
 	c := g.current
 	if c == nil || c.Modifier != "allPlay" || c.Phase != "allJudging" {
 		return
@@ -762,14 +817,18 @@ func (g *Game) judgeAllPlay(id string, correct bool) {
 		return
 	}
 	price := g.getQuestion(c.R, c.Th, c.Q).Price
+	if c.Multipliers == nil {
+		c.Multipliers = make(map[string]int)
+	}
 	prev := c.Results[id]
 	if prev == "right" {
-		p.Score -= price
+		p.Score -= price * c.Multipliers[id]
 	} else if prev == "wrong" {
 		p.Score += price
 	}
 	if correct {
-		p.Score += price
+		c.Multipliers[id] = multiplier(double)
+		p.Score += price * c.Multipliers[id]
 		c.Results[id] = "right"
 	} else {
 		p.Score -= price
@@ -788,7 +847,7 @@ func (g *Game) flipScore(id string) {
 	}
 	p.Score = -p.Score
 	g.clearTimer()
-	c.Phase = "answer"
+	g.showAnswer(c)
 	g.taken[qkey(c.R, c.Th, c.Q)] = true
 }
 
@@ -803,7 +862,7 @@ func (g *Game) grantPoints(id string, amount int) {
 	}
 	p.Score += amount
 	g.clearTimer()
-	c.Phase = "answer"
+	g.showAnswer(c)
 	g.taken[qkey(c.R, c.Th, c.Q)] = true
 }
 
@@ -822,7 +881,7 @@ func (g *Game) grantGift(id string) {
 		p.Score += q.Price
 	}
 	g.clearTimer()
-	c.Phase = "answer"
+	g.showAnswer(c)
 	g.taken[qkey(c.R, c.Th, c.Q)] = true
 }
 
@@ -838,7 +897,7 @@ func (g *Game) swapScores(aID, bID string) {
 	}
 	a.Score, b.Score = b.Score, a.Score
 	g.clearTimer()
-	c.Phase = "answer"
+	g.showAnswer(c)
 	g.taken[qkey(c.R, c.Th, c.Q)] = true
 }
 
@@ -854,7 +913,7 @@ func (g *Game) grantImmunity(id string) {
 	}
 	g.immunity[id] = true
 	g.clearTimer()
-	c.Phase = "answer"
+	g.showAnswer(c)
 	g.taken[qkey(c.R, c.Th, c.Q)] = true
 }
 
@@ -875,7 +934,7 @@ func (g *Game) resolveAuction(id string, amount int) {
 	c.BuzzedBy = id
 	c.BuzzOpen = false
 	c.Phase = "answering"
-	g.runTimer(g.answerMs)
+	g.runTimer(g.duration(g.answerMs))
 }
 
 // ---------- Финал ----------
@@ -969,6 +1028,7 @@ func (g *Game) revealFinalQuestion() {
 		return
 	}
 	f.Phase = "question"
+	f.Media = newPlayback(g.getQuestion(g.roundIndex, g.activeThemeIndex(), 0), false)
 }
 
 func (g *Game) finalAnswer(id, text string) bool {
@@ -992,6 +1052,7 @@ func (g *Game) toJudging() {
 		return
 	}
 	f.Phase = "judging"
+	f.Media = nil
 }
 
 func (g *Game) judgeFinal(id string, correct bool) {
@@ -1024,6 +1085,7 @@ func (g *Game) revealFinalAnswer() {
 		return
 	}
 	g.final.Phase = "done"
+	g.final.Media = newPlayback(g.getQuestion(g.roundIndex, g.activeThemeIndex(), 0), true)
 }
 
 // ---------- Сборка состояния (JSON) ----------
@@ -1058,6 +1120,8 @@ type OutTimer struct {
 	RemainingMs int64 `json:"remainingMs"`
 }
 type OutAnswerer struct {
+	Point           *Point  `json:"point,omitempty"`
+	Multiplier      int     `json:"multiplier,omitempty"`
 	ID              string  `json:"id"`
 	Name            string  `json:"name"`
 	AnswerSubmitted bool    `json:"answerSubmitted"`
@@ -1065,26 +1129,34 @@ type OutAnswerer struct {
 	Result          *string `json:"result,omitempty"`
 }
 type OutCurrent struct {
-	R           int           `json:"r"`
-	Th          int           `json:"th"`
-	Q           int           `json:"q"`
-	Theme       string        `json:"theme"`
-	Price       int           `json:"price"`
-	Text        string        `json:"text,omitempty"`
-	Image       string        `json:"image,omitempty"`
-	Audio       string        `json:"audio,omitempty"`
-	Video       string        `json:"video,omitempty"`
-	Phase       string        `json:"phase"`
-	BuzzOpen    bool          `json:"buzzOpen"`
-	BuzzedBy    *OutBuzzedBy  `json:"buzzedBy"`
-	Answer      string        `json:"answer,omitempty"`
-	AnswerImage string        `json:"answerImage,omitempty"`
-	AnswerAudio string        `json:"answerAudio,omitempty"`
-	AnswerVideo string        `json:"answerVideo,omitempty"`
-	Timer       *OutTimer     `json:"timer"`
-	Modifier    string        `json:"modifier,omitempty"`
-	Stake       int           `json:"stake,omitempty"`
-	Answerers   []OutAnswerer `json:"answerers,omitempty"`
+	Images       []string         `json:"images,omitempty"`
+	Videos       []string         `json:"videos,omitempty"`
+	Options      []siqpack.Option `json:"options,omitempty"`
+	SubmissionID string           `json:"submissionId,omitempty"`
+	IsPoint      bool             `json:"isPoint,omitempty"`
+	Target       *Target          `json:"target,omitempty"`
+	Comments     string           `json:"comments,omitempty"`
+	AnswerImages []string         `json:"answerImages,omitempty"`
+	R            int              `json:"r"`
+	Th           int              `json:"th"`
+	Q            int              `json:"q"`
+	Theme        string           `json:"theme"`
+	Price        int              `json:"price"`
+	Text         string           `json:"text,omitempty"`
+	Image        string           `json:"image,omitempty"`
+	Audio        string           `json:"audio,omitempty"`
+	Video        string           `json:"video,omitempty"`
+	Phase        string           `json:"phase"`
+	BuzzOpen     bool             `json:"buzzOpen"`
+	BuzzedBy     *OutBuzzedBy     `json:"buzzedBy"`
+	Answer       string           `json:"answer,omitempty"`
+	AnswerImage  string           `json:"answerImage,omitempty"`
+	AnswerAudio  string           `json:"answerAudio,omitempty"`
+	AnswerVideo  string           `json:"answerVideo,omitempty"`
+	Timer        *OutTimer        `json:"timer"`
+	Modifier     string           `json:"modifier,omitempty"`
+	Stake        int              `json:"stake,omitempty"`
+	Answerers    []OutAnswerer    `json:"answerers,omitempty"`
 }
 type OutFinalTheme struct {
 	Name       string `json:"name"`
@@ -1101,39 +1173,37 @@ type OutFinalPlayer struct {
 	Result          *string `json:"result,omitempty"`
 }
 type OutFinal struct {
-	Phase       string           `json:"phase"`
-	Themes      []OutFinalTheme  `json:"themes"`
-	ActiveTheme *string          `json:"activeTheme"`
-	Text        string           `json:"text,omitempty"`
-	Image       string           `json:"image,omitempty"`
-	Answer      string           `json:"answer,omitempty"`
-	Players     []OutFinalPlayer `json:"players"`
-	MyMaxWager  *int             `json:"myMaxWager"`
-	MyWager     *int             `json:"myWager"`
+	Video        string           `json:"video,omitempty"`
+	AnswerVideo  string           `json:"answerVideo,omitempty"`
+	AnswerImages []string         `json:"answerImages,omitempty"`
+	Phase        string           `json:"phase"`
+	Themes       []OutFinalTheme  `json:"themes"`
+	ActiveTheme  *string          `json:"activeTheme"`
+	Text         string           `json:"text,omitempty"`
+	Image        string           `json:"image,omitempty"`
+	Answer       string           `json:"answer,omitempty"`
+	Players      []OutFinalPlayer `json:"players"`
+	MyMaxWager   *int             `json:"myMaxWager"`
+	MyWager      *int             `json:"myWager"`
 }
 type OutState struct {
-	PackName   string      `json:"packName"`
-	RoundIndex int         `json:"roundIndex"`
-	RoundName  string      `json:"roundName"`
-	Rounds     []OutRound  `json:"rounds"`
-	Board      []OutTheme  `json:"board"`
-	Players    []OutPlayer `json:"players"`
-	Current    *OutCurrent `json:"current"`
-	Final      *OutFinal   `json:"final"`
+	ScreenConnected bool           `json:"screenConnected,omitempty"`
+	Playback        *Playback      `json:"playback,omitempty"`
+	Sound           *SoundSettings `json:"sound,omitempty"`
+	PackName        string         `json:"packName"`
+	RoundIndex      int            `json:"roundIndex"`
+	RoundName       string         `json:"roundName"`
+	Rounds          []OutRound     `json:"rounds"`
+	Board           []OutTheme     `json:"board"`
+	Players         []OutPlayer    `json:"players"`
+	Current         *OutCurrent    `json:"current"`
+	Final           *OutFinal      `json:"final"`
 }
 
 func strPtr(s string) *string { return &s }
 func intPtr(i int) *int       { return &i }
 
 func (g *Game) buildState(isHost bool, viewerID string) OutState {
-	var roundName string
-	if g.roundIndex < len(g.pack.Rounds) {
-		roundName = g.pack.Rounds[g.roundIndex].Name
-	}
-	rounds := make([]OutRound, len(g.pack.Rounds))
-	for i, r := range g.pack.Rounds {
-		rounds[i] = OutRound{Name: r.Name, Final: r.Final}
-	}
 	players := make([]OutPlayer, 0, len(g.players))
 	for _, p := range g.players {
 		locked := false
@@ -1147,15 +1217,33 @@ func (g *Game) buildState(isHost bool, viewerID string) OutState {
 	}
 
 	st := OutState{
-		PackName: g.pack.Name, RoundIndex: g.roundIndex, RoundName: roundName,
-		Rounds: rounds, Players: players, Board: []OutTheme{},
+		PackName: g.pack.Name, RoundIndex: g.roundIndex,
+		Rounds: []OutRound{}, Players: players, Board: []OutTheme{},
+	}
+	if isHost || viewerID == "" {
+		st.Playback = g.playback()
+		st.Sound = &g.sound
+	}
+	if isHost {
+		for conn := range g.conns {
+			if conn.role == "screen" {
+				st.ScreenConnected = true
+				break
+			}
+		}
+	}
+	if g.roundIndex < len(g.pack.Rounds) {
+		st.RoundName = g.pack.Rounds[g.roundIndex].Name
+	}
+	for _, r := range g.pack.Rounds {
+		st.Rounds = append(st.Rounds, OutRound{Name: r.Name, Final: r.Final})
 	}
 	if g.final != nil {
 		f := g.buildFinal(isHost, viewerID)
 		st.Final = &f
 	} else {
 		st.Board = g.buildBoard()
-		st.Current = g.buildCurrent(isHost)
+		st.Current = g.buildCurrent(isHost, viewerID)
 	}
 	return st
 }
@@ -1176,7 +1264,7 @@ func (g *Game) buildBoard() []OutTheme {
 	return out
 }
 
-func (g *Game) buildCurrent(isHost bool) *OutCurrent {
+func (g *Game) buildCurrent(isHost bool, viewerID string) *OutCurrent {
 	c := g.current
 	if c == nil {
 		return nil
@@ -1186,7 +1274,11 @@ func (g *Game) buildCurrent(isHost bool) *OutCurrent {
 	showAnswer := isHost || revealed
 
 	oc := &OutCurrent{
-		R: c.R, Th: c.Th, Q: c.Q,
+		Images: question.Images, Videos: question.Videos,
+		Options:      question.Options,
+		SubmissionID: c.SubmissionID,
+		IsPoint:      question.Target != nil,
+		R:            c.R, Th: c.Th, Q: c.Q,
 		Theme: g.pack.Rounds[c.R].Themes[c.Th].Name, Price: question.Price,
 		Text: question.Text, Image: question.Image, Audio: question.Audio, Video: question.Video,
 		Phase: c.Phase, BuzzOpen: c.BuzzOpen, Modifier: c.Modifier, Stake: c.Stake,
@@ -1197,10 +1289,15 @@ func (g *Game) buildCurrent(isHost bool) *OutCurrent {
 		}
 	}
 	if showAnswer {
+		oc.Target = question.Target
+		oc.AnswerImages = question.AnswerImages
 		oc.Answer = question.Answer
 		oc.AnswerImage = question.AnswerImage
 		oc.AnswerAudio = question.AnswerAudio
 		oc.AnswerVideo = question.AnswerVideo
+	}
+	if isHost {
+		oc.Comments = question.Comments
 	}
 	if c.TimerEndsAt != 0 {
 		r := c.TimerEndsAt - nowMs()
@@ -1208,7 +1305,7 @@ func (g *Game) buildCurrent(isHost bool) *OutCurrent {
 			r = 0
 		}
 		oc.Timer = &OutTimer{Running: true, RemainingMs: r}
-	} else if c.TimerRemainingMs >= 0 && c.Phase != "answer" {
+	} else if !c.WaitingForMedia && c.TimerRemainingMs >= 0 && c.Phase != "answer" {
 		oc.Timer = &OutTimer{Running: false, RemainingMs: c.TimerRemainingMs}
 	}
 	if c.Modifier == "allPlay" {
@@ -1219,12 +1316,22 @@ func (g *Game) buildCurrent(isHost bool) *OutCurrent {
 			if _, ok := c.Answers[p.ID]; ok {
 				e.AnswerSubmitted = true
 			}
-			if showAll {
+			if showAll || (question.interactive() && viewerID == p.ID) {
 				if a, ok := c.Answers[p.ID]; ok {
-					e.Answer = strPtr(a)
+					if point, ok := c.Points[p.ID]; ok {
+						e.Point = &point
+					} else {
+						if len(question.Options) > 0 {
+							a = question.optionLabel(a)
+						}
+						e.Answer = strPtr(a)
+					}
 				}
 				if r, ok := c.Results[p.ID]; ok {
 					e.Result = strPtr(r)
+					if r == "right" {
+						e.Multiplier = c.Multipliers[p.ID]
+					}
 				}
 			}
 			ans = append(ans, e)
@@ -1285,8 +1392,13 @@ func (g *Game) buildFinal(isHost bool, viewerID string) OutFinal {
 	if showQuestion && activeQuestion != nil {
 		out.Text = activeQuestion.Text
 		out.Image = activeQuestion.Image
+		out.Video = activeQuestion.Video
 		if isHost || done {
 			out.Answer = activeQuestion.Answer
+		}
+		if done {
+			out.AnswerVideo = activeQuestion.AnswerVideo
+			out.AnswerImages = activeQuestion.AnswerImages
 		}
 	}
 	if p := g.byID[viewerID]; p != nil {
@@ -1330,28 +1442,38 @@ func (g *Game) broadcast() {
 // ---------- Обработка сообщений ----------
 
 type inAction struct {
-	A        string `json:"a"`
-	R        int    `json:"r"`
-	Th       int    `json:"th"`
-	Q        int    `json:"q"`
-	Index    int    `json:"index"`
-	PlayerID string `json:"playerId"`
-	AID      string `json:"aId"` // обмен счётом: первый игрок
-	BID      string `json:"bId"` // обмен счётом: второй игрок
-	Delta    int    `json:"delta"`
-	Value    int    `json:"value"`
-	Amount   int    `json:"amount"`
-	Correct  bool   `json:"correct"`
+	MediaID  string        `json:"mediaId"`
+	Command  string        `json:"command"`
+	Sound    SoundSettings `json:"sound"`
+	Double   bool          `json:"double"`
+	A        string        `json:"a"`
+	R        int           `json:"r"`
+	Th       int           `json:"th"`
+	Q        int           `json:"q"`
+	Index    int           `json:"index"`
+	PlayerID string        `json:"playerId"`
+	AID      string        `json:"aId"` // обмен счётом: первый игрок
+	BID      string        `json:"bId"` // обмен счётом: второй игрок
+	Delta    int           `json:"delta"`
+	Value    int           `json:"value"`
+	Amount   int           `json:"amount"`
+	Correct  bool          `json:"correct"`
 }
 
 type inMsg struct {
-	T        string          `json:"t"`
-	HostKey  string          `json:"hostKey"`
-	Name     string          `json:"name"`
-	PlayerID string          `json:"playerId"`
-	Amount   int             `json:"amount"`
-	Text     string          `json:"text"`
-	Action   json.RawMessage `json:"action"`
+	MediaID      string          `json:"mediaId"`
+	Event        string          `json:"event"`
+	SubmissionID string          `json:"submissionId"`
+	Choice       string          `json:"choice"`
+	X            *float64        `json:"x"`
+	Y            *float64        `json:"y"`
+	T            string          `json:"t"`
+	HostKey      string          `json:"hostKey"`
+	Name         string          `json:"name"`
+	PlayerID     string          `json:"playerId"`
+	Amount       int             `json:"amount"`
+	Text         string          `json:"text"`
+	Action       json.RawMessage `json:"action"`
 }
 
 func (g *Game) handle(c *Conn, raw []byte) {
@@ -1385,6 +1507,9 @@ func (g *Game) handle(c *Conn, raw []byte) {
 		c.role = "screen"
 		g.send(c, map[string]interface{}{"t": "welcome", "you": map[string]string{"id": "screen", "role": "screen", "name": "Экран"}})
 		g.sendState(c)
+		if g.hostConn != nil {
+			g.sendState(g.hostConn)
+		}
 
 	case "joinPlayer":
 		p := g.addOrReconnect(m.Name, m.PlayerID)
@@ -1419,6 +1544,10 @@ func (g *Game) handle(c *Conn, raw []byte) {
 			g.broadcast()
 		}
 
+	case "interactiveAnswer":
+		if c.role == "player" && g.submitInteractive(c.playerID, m.SubmissionID, m.Choice, m.X, m.Y) {
+			g.broadcast()
+		}
 	case "roundAnswer":
 		if c.role != "player" || c.playerID == "" {
 			return
@@ -1427,6 +1556,10 @@ func (g *Game) handle(c *Conn, raw []byte) {
 			g.broadcast()
 		}
 
+	case "mediaEvent":
+		if c.role == "screen" && g.screenEvent(m.MediaID, m.Event) {
+			g.broadcast()
+		}
 	case "host":
 		if c.role != "host" {
 			return
@@ -1436,12 +1569,18 @@ func (g *Game) handle(c *Conn, raw []byte) {
 			return
 		}
 		switch a.A {
+		case "media":
+			g.controlMedia(a)
+		case "sound":
+			if a.Sound.valid() {
+				g.sound = a.Sound
+			}
 		case "pick":
 			g.pick(a.R, a.Th, a.Q)
 		case "openBuzzer":
 			g.openBuzzer()
 		case "accept":
-			g.accept()
+			g.accept(a.Double)
 		case "reject":
 			g.reject()
 		case "reveal":
@@ -1469,7 +1608,7 @@ func (g *Game) handle(c *Conn, raw []byte) {
 		case "startAllJudging":
 			g.startAllJudging()
 		case "judgeAllPlay":
-			g.judgeAllPlay(a.PlayerID, a.Correct)
+			g.judgeAllPlay(a.PlayerID, a.Correct, a.Double)
 		case "flipScore":
 			g.flipScore(a.PlayerID)
 		case "grantPoints":
@@ -1523,7 +1662,15 @@ func (g *Game) handleWS(w http.ResponseWriter, r *http.Request) {
 		}
 		if c.role == "player" && c.playerID != "" {
 			if p := g.byID[c.playerID]; p != nil {
+				// При перезагрузке телефона новое соединение иногда приходит раньше,
+				// чем заканчивается обработка закрытия старого.
 				p.Connected = false
+				for other := range g.conns {
+					if other.role == "player" && other.playerID == p.ID {
+						p.Connected = true
+						break
+					}
+				}
 			}
 		}
 		g.broadcast()
@@ -1579,11 +1726,20 @@ func adaptSiq(pkg *siqpack.Package) (Pack, map[string][]byte) {
 		media[id] = b
 		return id
 	}
-	firstOf := func(items []siqpack.Item, kind string) string {
+	allOf := func(items []siqpack.Item, kind string) []string {
+		var ids []string
 		for _, it := range items {
-			if it.Kind == kind && it.Ref != "" {
-				return reg(it.Ref)
+			if it.Kind == kind {
+				if id := reg(it.Ref); id != "" {
+					ids = append(ids, id)
+				}
 			}
+		}
+		return ids
+	}
+	first := func(ids []string) string {
+		if len(ids) > 0 {
+			return ids[0]
 		}
 		return ""
 	}
@@ -1605,18 +1761,27 @@ func adaptSiq(pkg *siqpack.Package) (Pack, map[string][]byte) {
 		for _, t := range r.Themes {
 			ot := PackTheme{Name: t.Name}
 			for _, q := range t.Questions {
+				images := allOf(q.Question, "image")
+				videos := allOf(q.Question, "video")
+				answerImages := allOf(q.Answer, "image")
 				pq := PackQuestion{
-					Price:       q.Price,
-					Text:        joinText(q.Question),
-					Image:       firstOf(q.Question, "image"),
-					Audio:       firstOf(q.Question, "audio"),
-					Video:       firstOf(q.Question, "video"),
-					AnswerImage: firstOf(q.Answer, "image"),
-					AnswerAudio: firstOf(q.Answer, "audio"),
-					AnswerVideo: firstOf(q.Answer, "video"),
-					Modifier:    mapModifier(q.Type),
+					Price:        q.Price,
+					Text:         joinText(q.Question),
+					Image:        first(images),
+					Images:       images,
+					Audio:        first(allOf(q.Question, "audio")),
+					Video:        first(videos),
+					Videos:       videos,
+					Comments:     q.Comments,
+					DurationMs:   int64(q.Duration) * 1000,
+					ForAll:       q.Type == "forAll",
+					AnswerImage:  first(answerImages),
+					AnswerImages: answerImages,
+					AnswerAudio:  first(allOf(q.Answer, "audio")),
+					AnswerVideo:  first(allOf(q.Answer, "video")),
+					Modifier:     mapModifier(q.Type),
 				}
-				ans := strings.Join(q.Right, " / ")
+				ans := pq.configureAnswer(q)
 				if reveal := joinText(q.Answer); reveal != "" {
 					if ans != "" {
 						ans += "\n" + reveal
@@ -1709,6 +1874,52 @@ func findPack() (string, error) {
 	return "", fmt.Errorf("не найден .siq: положите пак рядом с svoya-igra.exe (или назовите pack.siq), либо задайте PACK=путь")
 }
 
+// Дополнительные версии видео ищем только по идентификаторам текущего пака.
+func loadWebM(media map[string][]byte, dir string) {
+	for id := range media {
+		if path.Ext(id) != ".mp4" {
+			continue
+		}
+		if b, err := os.ReadFile(filepath.Join(dir, id+".webm")); err == nil && len(b) > 0 {
+			media[id+".webm"] = b
+		}
+	}
+}
+
+// Версия для телевизоров: звуковая дорожка и листы кадров по одной секунде.
+// Отдаём только известные имена файлов для роликов текущего пака.
+func tvMediaHandler(media map[string][]byte, dir string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, name, ok := strings.Cut(strings.TrimPrefix(r.URL.Path, "/tv/"), "/")
+		_, known := media[id]
+		index, err := strconv.ParseUint(strings.TrimSuffix(name, ".jpg"), 10, 32)
+		sheet := err == nil && name == strconv.FormatUint(index, 10)+".jpg"
+		if !ok || !known || path.Ext(id) != ".mp4" || (!sheet && name != "sound.mp3" && name != "frames.json") {
+			http.NotFound(w, r)
+			return
+		}
+		http.ServeFile(w, r, filepath.Join(dir, id, name))
+	}
+}
+
+// Браузеры запрашивают начало файла и отдельные фрагменты при перемотке.
+// У каждого запроса своя позиция чтения в общих неизменяемых данных.
+func mediaHandler(media map[string][]byte) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id := strings.TrimPrefix(r.URL.Path, "/media/")
+		b, ok := media[id]
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		if ct := mediaContentType(id); ct != "" {
+			w.Header().Set("Content-Type", ct)
+		}
+		w.Header().Set("Cache-Control", "public, max-age=3600")
+		http.ServeContent(w, r, id, time.Time{}, bytes.NewReader(b))
+	}
+}
+
 func mediaContentType(name string) string {
 	switch strings.ToLower(path.Ext(name)) {
 	case ".jpg", ".jpeg":
@@ -1719,6 +1930,8 @@ func mediaContentType(name string) string {
 		return "image/gif"
 	case ".webp":
 		return "image/webp"
+	case ".avif":
+		return "image/avif"
 	case ".bmp":
 		return "image/bmp"
 	case ".svg":
@@ -1772,6 +1985,7 @@ func main() {
 		log.Fatal("Ошибка пакета: ", err)
 	}
 	pack, media := adaptSiq(pkg)
+	loadWebM(media, filepath.Join(filepath.Dir(packPath), "_media"))
 	log.Printf("Пак: %q — раундов %d, вопросов %d, медиа %d (%s)",
 		pack.Name, len(pack.Rounds), countQuestions(pack), len(media), filepath.Base(packPath))
 	game := NewGame(pack, int64(buzzSeconds)*1000, int64(answerSeconds)*1000, hostKey)
@@ -1785,20 +1999,8 @@ func main() {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/ws", game.handleWS)
-	// Медиа берётся прямо из .siq (в памяти под ASCII-именами m0001.jpg…).
-	mux.HandleFunc("/media/", func(w http.ResponseWriter, r *http.Request) {
-		id := strings.TrimPrefix(r.URL.Path, "/media/")
-		b, ok := media[id]
-		if !ok {
-			http.NotFound(w, r)
-			return
-		}
-		if ct := mediaContentType(id); ct != "" {
-			w.Header().Set("Content-Type", ct)
-		}
-		w.Header().Set("Cache-Control", "public, max-age=3600")
-		w.Write(b)
-	})
+	mux.HandleFunc("/media/", mediaHandler(media))
+	mux.HandleFunc("/tv/", tvMediaHandler(media, filepath.Join(filepath.Dir(packPath), "_media", "tv")))
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		p := r.URL.Path
 		if p != "/" {

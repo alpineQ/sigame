@@ -24,12 +24,21 @@ type Item struct {
 
 // Question in neutral form.
 type Question struct {
-	Price    int
-	Type     string // normalized: "secret" | "stake" | "noRisk" | "stakeAll" | ""
-	Question []Item
-	Answer   []Item
-	Right    []string
-	Comments string
+	Price      int
+	Type       string // normalized: "secret" | "stake" | "noRisk" | "stakeAll" | ""
+	Question   []Item
+	Answer     []Item
+	Right      []string
+	Comments   string
+	AnswerType string
+	Options    []Option
+	Duration   int
+	Deviation  float64
+}
+
+type Option struct {
+	Key  string `json:"key"`
+	Text string `json:"text"`
 }
 
 type Theme struct {
@@ -87,10 +96,11 @@ type xmlAtom struct {
 	Value string `xml:",chardata"`
 }
 type xmlParam struct {
-	Name  string    `xml:"name,attr"`
-	Type  string    `xml:"type,attr"`
-	Text  string    `xml:",chardata"`
-	Items []xmlItem `xml:"item"`
+	Name     string     `xml:"name,attr"`
+	Type     string     `xml:"type,attr"`
+	Text     string     `xml:",chardata"`
+	Items    []xmlItem  `xml:"item"`
+	Children []xmlParam `xml:"param"`
 }
 type xmlItem struct {
 	Type  string `xml:"type,attr"`
@@ -175,6 +185,26 @@ func (p *Package) convert(q xmlQuestion) Question {
 				oq.Question = p.items(pm.Items)
 			case "answer":
 				oq.Answer = p.items(pm.Items)
+			case "answerDuration":
+				if seconds, err := strconv.Atoi(strings.TrimSpace(pm.Text)); err == nil && seconds > 0 && seconds <= 86400 {
+					oq.Duration = seconds
+				}
+			case "answerType":
+				oq.AnswerType = strings.TrimSpace(pm.Text)
+			case "answerDeviation":
+				oq.Deviation, _ = strconv.ParseFloat(strings.TrimSpace(pm.Text), 64)
+			case "answerOptions":
+				for _, opt := range pm.Children {
+					var lines []string
+					for _, item := range p.items(opt.Items) {
+						if item.Kind == "text" {
+							lines = append(lines, item.Text)
+						}
+					}
+					if opt.Name != "" && len(lines) > 0 {
+						oq.Options = append(oq.Options, Option{Key: opt.Name, Text: strings.Join(lines, "\n")})
+					}
+				}
 			}
 		}
 	} else {
@@ -277,6 +307,8 @@ func (p *Package) Close() error { return p.zr.Close() }
 
 func normalizeType(t string) string {
 	switch strings.ToLower(strings.TrimSpace(t)) {
+	case "forall":
+		return "forAll"
 	case "auction", "stake":
 		return "stake"
 	case "cat", "bagcat", "secret":
