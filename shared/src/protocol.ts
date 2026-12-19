@@ -164,7 +164,15 @@ export interface SoundSettings {
   volume: number;
   muted: boolean;
 }
+export interface ThemeSlide {
+  round: string;
+  themes: string[];
+  number: number;
+  total: number;
+}
 export interface GameState {
+  started: boolean;
+  intro?: ThemeSlide;
   playback?: Playback;
   screenConnected?: boolean;
   sound?: SoundSettings;
@@ -183,6 +191,8 @@ export interface GameState {
 // ---------- Сообщения клиент -> сервер ----------
 
 export type HostAction =
+  | { a: 'startGame' }
+  | { a: 'skipIntro' }
   | {
       a: 'media';
       mediaId: string;
@@ -238,6 +248,7 @@ export type ClientMessage =
 // ---------- Сообщения сервер -> клиент ----------
 
 export interface WelcomePayload {
+  lanIP?: string;
   id: string;
   role: Role;
   name: string;

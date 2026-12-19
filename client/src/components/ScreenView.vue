@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { state } from '../socket';
+import { QrcodeSvg } from 'qrcode.vue';
+import { joinUrl, state } from '../socket';
+import ThemeIntro from './ThemeIntro.vue';
 import GameBoard from './GameBoard.vue';
 import ScoreBoard from './ScoreBoard.vue';
 import QuestionView from './QuestionView.vue';
@@ -12,12 +14,33 @@ import { useSoundDirector } from '../soundDirector';
 useSoundDirector();
 
 const game = computed(() => state.game);
-const joinUrl = computed(() => `${location.protocol}//${location.host}`);
+const connected = computed(() => game.value?.players.filter((p) => p.connected) ?? []);
 const roundName = computed(() => game.value?.rounds[game.value.roundIndex]?.name ?? '');
 </script>
 
 <template>
-  <div v-if="game" class="screen">
+  <div v-if="game && !game.started" class="screen invite">
+    <template v-if="joinUrl">
+      <QrcodeSvg
+        class="join-qr"
+        :value="joinUrl"
+        :size="512"
+        :margin="4"
+        level="M"
+        role="img"
+        aria-label="QR-код для входа игрока"
+      />
+      <span class="url">{{ joinUrl }}</span>
+    </template>
+    <span v-else>Для подключения игроков нужна локальная сеть</span>
+    <ul v-if="connected.length" class="roster" aria-label="Подключились">
+      <li v-for="player in connected" :key="player.id" class="name">{{ player.name }}</li>
+    </ul>
+  </div>
+  <div v-else-if="game?.intro" class="screen">
+    <ThemeIntro :slide="game.intro" />
+  </div>
+  <div v-else-if="game" class="screen">
     <header class="bar panel">
       <div class="left">
         <span class="tag">Табло · {{ game.packName }}</span>
@@ -110,6 +133,43 @@ const roundName = computed(() => game.value?.rounds[game.value.roundIndex]?.name
 }
 .content {
   flex: 1;
+}
+.invite {
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
+  padding: 4vh 4vw;
+  justify-content: center;
+  align-items: center;
+  gap: 2.5vh;
+  text-align: center;
+}
+.join-qr {
+  display: block;
+  min-height: 0;
+  width: 78vmin;
+  height: 78vmin;
+}
+.invite .url {
+  font-size: min(4.5vh, 5vw);
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+.roster {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 1.2vh;
+  font-size: min(3.5vh, 5vw);
+  font-weight: 700;
+}
+.name {
+  padding: 0.6vh 0.8em;
+  border: 1px solid var(--border);
+  border-radius: 2em;
+  background: var(--panel-strong);
+  overflow-wrap: anywhere;
 }
 .scorewrap {
   padding-top: 4px;

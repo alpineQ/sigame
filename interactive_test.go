@@ -63,6 +63,7 @@ func interactiveFixture(t *testing.T) Pack {
 func playQuestion(t *testing.T, q PackQuestion) (*Game, string, string) {
 	t.Helper()
 	g := NewGame(Pack{}, 30000, 15000, "host")
+	g.started = true
 	g.pack = Pack{Rounds: []PackRound{{Themes: []PackTheme{{Questions: []PackQuestion{q}}}}}}
 	a := g.addOrReconnect("A", "").ID
 	b := g.addOrReconnect("B", "").ID

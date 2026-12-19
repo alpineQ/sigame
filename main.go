@@ -116,6 +116,8 @@ type Conn struct {
 }
 
 type Game struct {
+	started     bool
+	intro       []ThemeSlide
 	sound       SoundSettings
 	winterMusic bool
 	mu          sync.Mutex
@@ -519,8 +521,55 @@ func (g *Game) shutdown() {
 	}()
 }
 
+type ThemeSlide struct {
+	Round  string   `json:"round"`
+	Themes []string `json:"themes"`
+	Number int      `json:"number"`
+	Total  int      `json:"total"`
+}
+
+func (g *Game) startGame() {
+	if g.started {
+		return
+	}
+	g.started = true
+	for _, round := range g.pack.Rounds {
+		for group := range slices.Chunk(round.Themes, 6) {
+			slide := ThemeSlide{Round: round.Name, Number: len(g.intro) + 1}
+			for _, theme := range group {
+				slide.Themes = append(slide.Themes, theme.Name)
+			}
+			g.intro = append(g.intro, slide)
+		}
+	}
+	for i := range g.intro {
+		g.intro[i].Total = len(g.intro)
+	}
+	g.scheduleNextSlide()
+}
+
+func (g *Game) scheduleNextSlide() {
+	if len(g.intro) == 0 {
+		return
+	}
+	slide := &g.intro[0]
+	time.AfterFunc(4*time.Second, func() {
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		// Пропуск или новая партия отменяют таймер предыдущего слайда.
+		if len(g.intro) == 0 || &g.intro[0] != slide {
+			return
+		}
+		g.intro = g.intro[1:]
+		g.scheduleNextSlide()
+		g.broadcast()
+	})
+}
+
 func (g *Game) resetGame() {
 	g.clearTimer()
+	g.started = false
+	g.intro = nil
 	g.layoutModifiers(newSeed()) // новая партия — новая раскладка бонусов
 	g.taken = map[string]bool{}
 	g.approx = map[string]bool{}
@@ -1188,6 +1237,8 @@ type OutFinal struct {
 	MyWager      *int             `json:"myWager"`
 }
 type OutState struct {
+	Started         bool           `json:"started"`
+	Intro           *ThemeSlide    `json:"intro,omitempty"`
 	ScreenConnected bool           `json:"screenConnected,omitempty"`
 	Playback        *Playback      `json:"playback,omitempty"`
 	Sound           *SoundSettings `json:"sound,omitempty"`
@@ -1219,6 +1270,7 @@ func (g *Game) buildState(isHost bool, viewerID string) OutState {
 	}
 
 	st := OutState{
+		Started:     g.started,
 		WinterMusic: g.winterMusic,
 		PackName:    g.pack.Name, RoundIndex: g.roundIndex,
 		Rounds: []OutRound{}, Players: players, Board: []OutTheme{},
@@ -1234,6 +1286,13 @@ func (g *Game) buildState(isHost bool, viewerID string) OutState {
 				break
 			}
 		}
+	}
+	if !g.started {
+		return st
+	}
+	if len(g.intro) > 0 {
+		st.Intro = &g.intro[0]
+		return st
 	}
 	if g.roundIndex < len(g.pack.Rounds) {
 		st.RoundName = g.pack.Rounds[g.roundIndex].Name
@@ -1487,6 +1546,10 @@ func (g *Game) handle(c *Conn, raw []byte) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 
+	playing := g.started && len(g.intro) == 0
+	if !playing && m.T != "host" && m.T != "joinHost" && m.T != "joinPlayer" && m.T != "joinScreen" {
+		return
+	}
 	switch m.T {
 	case "joinHost":
 		if m.HostKey != g.hostKey {
@@ -1499,7 +1562,9 @@ func (g *Game) handle(c *Conn, raw []byte) {
 		}
 		g.hostConn = c
 		c.role = "host"
-		g.send(c, map[string]interface{}{"t": "welcome", "you": map[string]string{"id": "host", "role": "host", "name": "Ведущий"}})
+		g.send(c, map[string]interface{}{"t": "welcome", "you": map[string]string{
+			"id": "host", "role": "host", "name": "Ведущий", "lanIP": joinIP(localIPs()),
+		}})
 		g.broadcast()
 
 	case "joinScreen":
@@ -1508,7 +1573,9 @@ func (g *Game) handle(c *Conn, raw []byte) {
 			return
 		}
 		c.role = "screen"
-		g.send(c, map[string]interface{}{"t": "welcome", "you": map[string]string{"id": "screen", "role": "screen", "name": "Экран"}})
+		g.send(c, map[string]interface{}{"t": "welcome", "you": map[string]string{
+			"id": "screen", "role": "screen", "name": "Экран", "lanIP": joinIP(localIPs()),
+		}})
 		g.sendState(c)
 		if g.hostConn != nil {
 			g.sendState(g.hostConn)
@@ -1571,7 +1638,18 @@ func (g *Game) handle(c *Conn, raw []byte) {
 		if json.Unmarshal(m.Action, &a) != nil {
 			return
 		}
+		if !playing {
+			switch a.A {
+			case "startGame", "skipIntro", "resetGame", "shutdown", "kick", "sound":
+			default:
+				return
+			}
+		}
 		switch a.A {
+		case "startGame":
+			g.startGame()
+		case "skipIntro":
+			g.intro = nil
 		case "media":
 			g.controlMedia(a)
 		case "sound":
@@ -1688,6 +1766,25 @@ func (g *Game) handleWS(w http.ResponseWriter, r *http.Request) {
 		}
 		g.handle(c, data)
 	}
+}
+
+// Для табло на localhost предпочитаем адрес домашней сети адресам VPN
+// и отключённых адаптеров. При входе по сети табло использует свой URL.
+func joinIP(addrs []string) string {
+	var fallback string
+	for _, addr := range addrs {
+		ip := net.ParseIP(addr)
+		if ip.To4() == nil || !ip.IsGlobalUnicast() {
+			continue
+		}
+		if strings.HasPrefix(addr, "192.168.") {
+			return addr
+		}
+		if fallback == "" || (ip.IsPrivate() && !net.ParseIP(fallback).IsPrivate()) {
+			fallback = addr
+		}
+	}
+	return fallback
 }
 
 func localIPs() []string {

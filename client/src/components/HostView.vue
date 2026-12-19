@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { hostAction, state } from '../socket';
+import { hostAction, joinUrl, state } from '../socket';
+import ThemeIntro from './ThemeIntro.vue';
 import GameBoard from './GameBoard.vue';
 import ScoreBoard from './ScoreBoard.vue';
 import QuestionView from './QuestionView.vue';
@@ -10,7 +11,7 @@ import FinalView from './FinalView.vue';
 // Звук и медиа выводит роль «Экран» (табло); пульт ведущего молчит.
 
 const game = computed(() => state.game);
-const joinUrl = computed(() => `${location.protocol}//${location.host}`);
+const playing = computed(() => game.value?.started && !game.value.intro);
 
 function pick(th: number, q: number) {
   hostAction({ a: 'pick', r: game.value!.roundIndex, th, q });
@@ -35,7 +36,7 @@ function shutdown() {
     <header class="bar panel">
       <div class="left">
         <span class="tag">Ведущий · {{ game.packName }}</span>
-        <div class="rounds">
+        <div v-if="playing" class="rounds">
           <button
             v-for="(r, i) in game.rounds"
             :key="i"
@@ -49,19 +50,29 @@ function shutdown() {
       </div>
       <div class="right">
         <SoundControl />
-        <button class="btn reset-btn" @click="resetGame">🔄 Новая игра</button>
+        <button v-if="game.started" class="btn reset-btn" @click="resetGame">🔄 Новая игра</button>
         <button class="btn stop-btn" :disabled="shuttingDown" @click="shutdown">
           {{ shuttingDown ? '⏻ Сервер выключен' : '⏻ Выключить сервер' }}
         </button>
-        <div class="joinbox">
+        <div v-if="joinUrl" class="joinbox">
           <span class="tag">Игроки заходят на</span>
           <span class="url">{{ joinUrl }}</span>
         </div>
       </div>
     </header>
 
-    <main class="content">
-      <FinalView v-if="game.final" :final="game.final" :is-host="true" />
+    <main class="content" :class="{ lobby: !playing }">
+      <div v-if="!game.started" class="start">
+        <button class="btn btn-gold start-btn" @click="hostAction({ a: 'startGame' })">
+          Начать игру
+        </button>
+        <p>Сначала покажем темы всех раундов.</p>
+      </div>
+      <div v-else-if="game.intro" class="start">
+        <button class="btn" @click="hostAction({ a: 'skipIntro' })">Пропустить показ тем</button>
+        <ThemeIntro :slide="game.intro" />
+      </div>
+      <FinalView v-else-if="game.final" :final="game.final" :is-host="true" />
       <GameBoard v-else :board="game.board" :interactive="true" @pick="pick" />
     </main>
 
@@ -69,6 +80,7 @@ function shutdown() {
       <ScoreBoard
         :players="game.players"
         :controls="true"
+        :lobby="!playing"
         :active-id="game.current?.buzzedBy?.id"
         @adjust="(id, d) => hostAction({ a: 'adjustScore', playerId: id, delta: d })"
         @kick="(id) => hostAction({ a: 'kick', playerId: id })"
@@ -179,6 +191,23 @@ function shutdown() {
 }
 .content {
   flex: 1;
+}
+.lobby {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.start {
+  align-self: center;
+  display: grid;
+  justify-items: center;
+  gap: 18px;
+  padding: 18px 0;
+  text-align: center;
+  color: var(--text-dim);
+}
+.start-btn {
+  padding: 18px 32px;
+  font: 800 clamp(18px, 3vw, 32px) var(--font-display);
 }
 .scorewrap {
   padding-top: 4px;

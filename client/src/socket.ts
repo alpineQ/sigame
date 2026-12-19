@@ -1,4 +1,4 @@
-import { reactive, ref } from 'vue';
+import { computed, reactive, ref } from 'vue';
 import type {
   ClientMessage,
   GameState,
@@ -19,6 +19,15 @@ export const state = reactive({
   game: null as GameState | null,
   error: '' as string,
   lastBuzzOk: null as boolean | null,
+});
+
+export const joinUrl = computed(() => {
+  const url = new URL('/join', location.origin);
+  if (/^(localhost|127\..*|0\.0\.0\.0|\[::1?\])$/i.test(url.hostname)) {
+    if (!state.me?.lanIP) return '';
+    url.hostname = state.me.lanIP;
+  }
+  return url.href;
 });
 
 let ws: WebSocket | null = null;

@@ -4,7 +4,9 @@ import { joinHost, joinPlayer, joinScreen, savedName, state } from '../socket';
 import { prepareScreen } from '../playback';
 import { unlock } from '../sound';
 
-const mode = ref<'choose' | 'player' | 'host' | 'screen'>('choose');
+const mode = ref<'choose' | 'player' | 'host' | 'screen'>(
+  location.pathname === '/join' ? 'player' : 'choose',
+);
 const name = ref(savedName());
 const hostKey = ref('');
 const screenKey = ref('');

@@ -4,6 +4,7 @@ import type { PublicPlayer } from '@sigame/shared';
 defineProps<{
   players: PublicPlayer[];
   controls: boolean;
+  lobby?: boolean;
   activeId?: string | null;
   meId?: string | null;
 }>();
@@ -35,10 +36,12 @@ const emit = defineEmits<{
         <span v-if="!p.connected" class="badge">offline</span>
         <span v-else-if="p.locked" class="badge lock">✗</span>
       </div>
-      <div class="score">{{ p.score }}</div>
+      <div v-if="!lobby" class="score">{{ p.score }}</div>
       <div v-if="controls" class="ctrls">
-        <button class="mini" @click="emit('adjust', p.id, -100)">−100</button>
-        <button class="mini" @click="emit('adjust', p.id, 100)">+100</button>
+        <template v-if="!lobby">
+          <button class="mini" @click="emit('adjust', p.id, -100)">−100</button>
+          <button class="mini" @click="emit('adjust', p.id, 100)">+100</button>
+        </template>
         <button class="mini kickbtn" title="Удалить" @click="emit('kick', p.id)">✕</button>
       </div>
     </div>

@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import { buzz, roundAnswer, state } from '../socket';
 import GameBoard from './GameBoard.vue';
+import ThemeIntro from './ThemeIntro.vue';
 import FinalView from './FinalView.vue';
 import CountdownTimer from './CountdownTimer.vue';
 import InteractiveQuestion from './InteractiveQuestion.vue';
@@ -74,14 +75,19 @@ function media(f?: string) {
         <div class="tag">Игрок</div>
         <div class="pname">{{ state.me?.name }}</div>
       </div>
-      <div class="pscore">
+      <div v-if="game.started && !game.intro" class="pscore">
         <div class="tag">Счёт</div>
         <div class="val">{{ me?.score ?? 0 }}</div>
       </div>
     </header>
 
+    <main v-if="!game.started" class="lobby panel">
+      Вы подключились! Ждём, пока ведущий начнёт игру.
+    </main>
+    <ThemeIntro v-else-if="game.intro" :slide="game.intro" />
+
     <!-- Финал -->
-    <main v-if="game.final" class="finalwrap">
+    <main v-else-if="game.final" class="finalwrap">
       <FinalView :final="game.final" :is-host="false" />
     </main>
 
@@ -192,6 +198,13 @@ function media(f?: string) {
 </template>
 
 <style scoped>
+.lobby {
+  margin: auto;
+  padding: 28px;
+  text-align: center;
+  font-size: 20px;
+  line-height: 1.5;
+}
 .player {
   min-height: 100vh;
   min-height: 100dvh;
