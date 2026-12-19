@@ -2,6 +2,8 @@
 import { computed, ref, watch } from 'vue';
 import type { CurrentQuestion, PublicPlayer } from '@sigame/shared';
 import CountdownTimer from './CountdownTimer.vue';
+import InteractiveQuestion from './InteractiveQuestion.vue';
+import QuestionGallery from './QuestionGallery.vue';
 
 const props = withDefaults(
   defineProps<{
@@ -27,7 +29,7 @@ const hasAMedia = computed(
 
 const emit = defineEmits<{
   openBuzzer: [];
-  accept: [];
+  accept: [double?: boolean];
   reject: [];
   reveal: [];
   close: [];
@@ -35,7 +37,7 @@ const emit = defineEmits<{
   assign: [playerId: string];
   openAllPlay: [];
   startAllJudging: [];
-  judgeAllPlay: [playerId: string, correct: boolean];
+  judgeAllPlay: [playerId: string, correct: boolean, double?: boolean];
   flipScore: [playerId: string];
   grantPoints: [playerId: string, amount: number];
   grantGift: [playerId: string];
@@ -46,6 +48,13 @@ const emit = defineEmits<{
 
 const media = (f?: string) => (f ? `/media/${encodeURIComponent(f)}` : '');
 const revealed = computed(() => props.current.phase === 'answer');
+const answerImages = computed(() => {
+  const images = props.current.answerImages ?? [];
+  // На табло исходная картинка уже занимает левую половину экрана.
+  return props.fullscreen && images.length > 1 && images[0] === props.current.image
+    ? images.slice(1)
+    : images;
+});
 const mod = computed(() => props.current.modifier ?? null);
 const MOD_LABEL: Record<string, string> = {
   catInBag: '🎒 Кот в мешке',
@@ -116,10 +125,29 @@ const loseVal = computed(() => (mod.value === 'noRisk' ? 0 : winVal.value));
         <span class="q-price">{{ current.price }}</span>
       </header>
 
-      <div class="q-mid" :class="{ split: fullscreen && revealed }">
+      <div v-if="isHost && current.comments" class="host-answer">
+        <span class="tag">Подсказка ведущему</span>
+        <span class="ha-text">{{ current.comments }}</span>
+      </div>
+      <InteractiveQuestion
+        v-if="current.submissionId"
+        :key="current.submissionId"
+        :current="current"
+        :screen="fullscreen"
+        :host="isHost"
+      />
+      <div
+        v-else
+        class="q-mid"
+        :class="{ split: fullscreen && revealed && (current.image || current.text) }"
+      >
         <div class="q-body">
           <template v-if="showMedia">
-            <img v-if="current.image" :src="media(current.image)" class="q-media" alt="" />
+            <QuestionGallery
+              v-if="current.images && current.images.length > 1"
+              :images="current.images"
+            />
+            <img v-else-if="current.image" :src="media(current.image)" class="q-media" alt="" />
             <video
               v-if="current.video"
               :src="media(current.video)"
@@ -171,10 +199,17 @@ const loseVal = computed(() => (mod.value === 'noRisk' ? 0 : winVal.value));
               <span v-if="isHost && current.phase === 'allJudging'" class="jbtns">
                 <button
                   class="btn btn-green sm"
-                  :class="{ picked: a.result === 'right' }"
+                  :class="{ picked: a.result === 'right' && a.multiplier !== 2 }"
                   @click="emit('judgeAllPlay', a.id, true)"
                 >
                   ✓ +{{ current.price }}
+                </button>
+                <button
+                  class="btn btn-gold sm"
+                  :class="{ picked: a.result === 'right' && a.multiplier === 2 }"
+                  @click="emit('judgeAllPlay', a.id, true, true)"
+                >
+                  ×2 +{{ current.price * 2 }}
                 </button>
                 <button
                   class="btn btn-red sm"
@@ -197,8 +232,9 @@ const loseVal = computed(() => (mod.value === 'noRisk' ? 0 : winVal.value));
             <span class="tag">Ответ</span>
             <template v-if="showMedia">
               <img
-                v-if="current.answerImage"
-                :src="media(current.answerImage)"
+                v-for="(id, i) in answerImages"
+                :key="i"
+                :src="media(id)"
                 class="a-media"
                 alt=""
               />
@@ -324,16 +360,21 @@ const loseVal = computed(() => (mod.value === 'noRisk' ? 0 : winVal.value));
           class="btn btn-gold"
           @click="emit('startAllJudging')"
         >
-          К судейству →
+          {{ current.submissionId ? 'Завершить и проверить' : 'К судейству →' }}
         </button>
 
         <!-- судейство одиночного ответа (буллит / кот в мешке / аукцион) -->
-        <template v-if="current.buzzedBy">
+        <template v-if="current.buzzedBy && current.phase === 'answering'">
           <button class="btn btn-green" @click="emit('accept')">✓ Верно (+{{ winVal }})</button>
+          <button class="btn btn-gold" @click="emit('accept', true)">×2 (+{{ winVal * 2 }})</button>
           <button class="btn btn-red" @click="emit('reject')">✗ Неверно (−{{ loseVal }})</button>
         </template>
 
-        <button v-if="!revealed && current.phase !== 'shown'" class="btn" @click="emit('reveal')">
+        <button
+          v-if="!current.submissionId && !revealed && current.phase !== 'shown'"
+          class="btn"
+          @click="emit('reveal')"
+        >
           Показать ответ
         </button>
         <button
@@ -343,7 +384,9 @@ const loseVal = computed(() => (mod.value === 'noRisk' ? 0 : winVal.value));
         >
           Сброс кнопки
         </button>
-        <button class="btn" @click="emit('close')">Закрыть вопрос →</button>
+        <button v-if="!current.submissionId || revealed" class="btn" @click="emit('close')">
+          Закрыть вопрос →
+        </button>
       </footer>
     </div>
   </div>
@@ -533,6 +576,9 @@ const loseVal = computed(() => (mod.value === 'noRisk' ? 0 : winVal.value));
   font-weight: 600;
   line-height: 1.35;
   text-align: center;
+  /* Переводы строк осмысленные: движок склеивает ими текстовые блоки вопроса,
+     а темы-угадайки перечисляют ими варианты ответа. */
+  white-space: pre-wrap;
 }
 .q-media {
   max-width: 100%;
@@ -600,6 +646,7 @@ const loseVal = computed(() => (mod.value === 'noRisk' ? 0 : winVal.value));
   font-weight: 700;
   color: var(--gold);
   text-align: center;
+  white-space: pre-wrap;
 }
 .allplay {
   display: grid;
@@ -644,6 +691,8 @@ const loseVal = computed(() => (mod.value === 'noRisk' ? 0 : winVal.value));
   font-weight: 700;
   color: var(--green);
   margin-top: 6px;
+  /* Правильный ответ и текст раскрытия приходят одной строкой через \n. */
+  white-space: pre-wrap;
 }
 .a-media {
   max-width: 100%;

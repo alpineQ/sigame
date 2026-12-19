@@ -4,6 +4,8 @@ import { buzz, roundAnswer, state } from '../socket';
 import GameBoard from './GameBoard.vue';
 import FinalView from './FinalView.vue';
 import CountdownTimer from './CountdownTimer.vue';
+import InteractiveQuestion from './InteractiveQuestion.vue';
+import QuestionGallery from './QuestionGallery.vue';
 
 const game = computed(() => state.game);
 const me = computed(() => game.value?.players.find((p) => p.id === state.me?.id) ?? null);
@@ -94,68 +96,89 @@ function media(f?: string) {
         <span class="qprice">{{ current.price }}</span>
       </div>
 
-      <div class="qcontent panel">
-        <img v-if="current.image" :src="media(current.image)" class="qmedia" alt="" />
-        <p v-if="current.text" class="qtext">{{ current.text }}</p>
-        <p v-if="!current.text && !current.image" class="qtext dim">Смотрите на экран ведущего</p>
-      </div>
-
-      <div
-        v-if="current.phase === 'answer' && (current.answer || current.answerImage)"
-        class="answer"
-      >
-        <img v-if="current.answerImage" :src="media(current.answerImage)" class="amedia" alt="" />
-        <div v-if="current.answer">
-          Ответ: <b>{{ current.answer }}</b>
-        </div>
-      </div>
-
-      <!-- «Отвечают все»: ввод ответа -->
-      <div v-if="current.modifier === 'allPlay'" class="allplay-box">
-        <template v-if="current.phase === 'allAnswering'">
-          <input
-            v-model="apAnswer"
-            class="ap-input"
-            placeholder="Ваш ответ…"
-            :disabled="apSent"
-            @keyup.enter="submitAllAnswer"
+      <InteractiveQuestion
+        v-if="current.submissionId"
+        :key="current.submissionId"
+        :current="current"
+        :player-id="me?.id"
+      />
+      <template v-else>
+        <div class="qcontent panel">
+          <QuestionGallery
+            v-if="current.images && current.images.length > 1"
+            :images="current.images"
           />
-          <button class="btn btn-gold" :disabled="apSent" @click="submitAllAnswer">
-            {{ apSent ? 'Ответ отправлен ✓' : 'Ответить' }}
-          </button>
-        </template>
-        <p v-else-if="current.phase === 'shown'" class="wtext">Приготовьтесь — отвечают все!</p>
-        <p v-else-if="current.phase !== 'answer'" class="wtext">Ждём ведущего…</p>
-      </div>
+          <img v-else-if="current.image" :src="media(current.image)" class="qmedia" alt="" />
+          <p v-if="current.text" class="qtext">{{ current.text }}</p>
+          <p v-if="!current.text && !current.image" class="qtext dim">Смотрите на экран ведущего</p>
+        </div>
 
-      <!-- Эффект-модификаторы: игрок ничего не жмёт -->
-      <div v-else-if="pureEffect" class="effect-box">
-        <div class="effect-title">{{ MOD_LABEL[current.modifier!] }}</div>
-        <p class="effect-hint">{{ MOD_HINT[current.modifier!] }}</p>
-      </div>
-
-      <!-- Аукцион: идёт торг, ведущий разыгрывает -->
-      <div v-else-if="current.modifier === 'stake' && current.phase === 'shown'" class="effect-box">
-        <div class="effect-title">🔨 Аукцион</div>
-        <p class="effect-hint">{{ MOD_HINT.stake }}</p>
-      </div>
-
-      <!-- Кнопка (обычный вопрос / кот в мешке / без риска / победитель аукциона) -->
-      <div v-else class="buzzwrap">
-        <button
-          class="buzz"
-          :class="{ ready: canBuzz, mine: iAmAnswering }"
-          :disabled="!canBuzz"
-          @click="buzz"
+        <div
+          v-if="current.phase === 'answer' && (current.answer || current.answerImage)"
+          class="answer"
         >
-          <template v-if="iAmAnswering">ВЫ ОТВЕЧАЕТЕ!</template>
-          <template v-else-if="current.buzzedBy">{{ current.buzzedBy.name }}</template>
-          <template v-else-if="me?.locked">УЖЕ ОТВЕТИЛИ</template>
-          <template v-else-if="canBuzz">ЖМИ!</template>
-          <template v-else-if="current.modifier === 'plusMinus'">➕➖ Плюс на минус</template>
-          <template v-else>ЖДИТЕ…</template>
-        </button>
-      </div>
+          <img
+            v-for="(id, i) in current.answerImages"
+            :key="i"
+            :src="media(id)"
+            class="amedia"
+            alt=""
+          />
+          <div v-if="current.answer">
+            Ответ: <b>{{ current.answer }}</b>
+          </div>
+        </div>
+
+        <!-- «Отвечают все»: ввод ответа -->
+        <div v-if="current.modifier === 'allPlay'" class="allplay-box">
+          <template v-if="current.phase === 'allAnswering'">
+            <input
+              v-model="apAnswer"
+              class="ap-input"
+              placeholder="Ваш ответ…"
+              :disabled="apSent"
+              @keyup.enter="submitAllAnswer"
+            />
+            <button class="btn btn-gold" :disabled="apSent" @click="submitAllAnswer">
+              {{ apSent ? 'Ответ отправлен ✓' : 'Ответить' }}
+            </button>
+          </template>
+          <p v-else-if="current.phase === 'shown'" class="wtext">Приготовьтесь — отвечают все!</p>
+          <p v-else-if="current.phase !== 'answer'" class="wtext">Ждём ведущего…</p>
+        </div>
+
+        <!-- Эффект-модификаторы: игрок ничего не жмёт -->
+        <div v-else-if="pureEffect" class="effect-box">
+          <div class="effect-title">{{ MOD_LABEL[current.modifier!] }}</div>
+          <p class="effect-hint">{{ MOD_HINT[current.modifier!] }}</p>
+        </div>
+
+        <!-- Аукцион: идёт торг, ведущий разыгрывает -->
+        <div
+          v-else-if="current.modifier === 'stake' && current.phase === 'shown'"
+          class="effect-box"
+        >
+          <div class="effect-title">🔨 Аукцион</div>
+          <p class="effect-hint">{{ MOD_HINT.stake }}</p>
+        </div>
+
+        <!-- Кнопка (обычный вопрос / кот в мешке / без риска / победитель аукциона) -->
+        <div v-else class="buzzwrap">
+          <button
+            class="buzz"
+            :class="{ ready: canBuzz, mine: iAmAnswering }"
+            :disabled="!canBuzz"
+            @click="buzz"
+          >
+            <template v-if="iAmAnswering">ВЫ ОТВЕЧАЕТЕ!</template>
+            <template v-else-if="current.buzzedBy">{{ current.buzzedBy.name }}</template>
+            <template v-else-if="me?.locked">УЖЕ ОТВЕТИЛИ</template>
+            <template v-else-if="canBuzz">ЖМИ!</template>
+            <template v-else-if="current.modifier === 'plusMinus'">➕➖ Плюс на минус</template>
+            <template v-else>ЖДИТЕ…</template>
+          </button>
+        </div>
+      </template>
     </main>
 
     <!-- Ожидание: показываем табло -->

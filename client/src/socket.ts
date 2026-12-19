@@ -3,6 +3,7 @@ import type {
   ClientMessage,
   GameState,
   HostAction,
+  Point,
   Role,
   ServerMessage,
   WelcomePayload,
@@ -134,6 +135,10 @@ export function finalAnswer(text: string) {
 
 export function roundAnswer(text: string) {
   send({ t: 'roundAnswer', text });
+}
+
+export function interactiveAnswer(submissionId: string, answer: Point | { choice: string }) {
+  send({ t: 'interactiveAnswer', submissionId, ...answer });
 }
 
 export function hostAction(action: HostAction) {
