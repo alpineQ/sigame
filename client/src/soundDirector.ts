@@ -106,14 +106,15 @@ function updateMusic(g: GameState): void {
     stopMusic();
     return;
   }
-  const lobby = 'lobby';
+  const winter = audio.musicMode === 'winter' || (audio.musicMode === 'auto' && g.winterMusic);
+  const lobby = winter ? 'snowfall' : 'lobby';
   // Итоги финала — глушим музыку, чтобы звучали аплодисменты.
   if (g.final && (g.final.phase === 'done' || (g.final.phase === 'question' && g.final.video))) {
     stopMusic();
     return;
   }
   if (g.final) {
-    playMusic('final', 1);
+    playMusic(winter ? 'midnight' : 'final', 1);
     return;
   }
   // Обычный ход: спокойный фон на табло.

@@ -19,7 +19,7 @@ export type Sfx =
   | 'round' //     смена раунда
   | 'applause'; // итоги / победитель
 
-export type Track = 'lobby' | 'final';
+export type Track = 'lobby' | 'final' | 'snowfall' | 'midnight';
 export type MusicMode = 'auto' | 'classic' | 'winter' | 'off';
 
 const SFX_URL: Record<Sfx, string> = {
@@ -36,6 +36,8 @@ const SFX_URL: Record<Sfx, string> = {
 const TRACK_URL: Record<Track, string> = {
   lobby: '/sounds/music-lobby.mp3',
   final: '/sounds/music-final.mp3',
+  snowfall: '/sounds/snowfall.mp3',
+  midnight: '/sounds/midnight.mp3',
 };
 
 const LS_MUTED = 'sigame.sound.muted';

@@ -116,8 +116,9 @@ type Conn struct {
 }
 
 type Game struct {
-	sound SoundSettings
-	mu    sync.Mutex
+	sound       SoundSettings
+	winterMusic bool
+	mu          sync.Mutex
 	// srcPack — пак как он пришёл из .siq, неизменен. pack — раскладка текущей
 	// партии: копия srcPack со вставленными бонусными клетками и модификаторами.
 	// Пересборка всегда идёт от srcPack, иначе бонусные клетки накапливались бы.
@@ -1190,6 +1191,7 @@ type OutState struct {
 	ScreenConnected bool           `json:"screenConnected,omitempty"`
 	Playback        *Playback      `json:"playback,omitempty"`
 	Sound           *SoundSettings `json:"sound,omitempty"`
+	WinterMusic     bool           `json:"winterMusic,omitempty"`
 	PackName        string         `json:"packName"`
 	RoundIndex      int            `json:"roundIndex"`
 	RoundName       string         `json:"roundName"`
@@ -1217,7 +1219,8 @@ func (g *Game) buildState(isHost bool, viewerID string) OutState {
 	}
 
 	st := OutState{
-		PackName: g.pack.Name, RoundIndex: g.roundIndex,
+		WinterMusic: g.winterMusic,
+		PackName:    g.pack.Name, RoundIndex: g.roundIndex,
 		Rounds: []OutRound{}, Players: players, Board: []OutTheme{},
 	}
 	if isHost || viewerID == "" {
@@ -1954,6 +1957,16 @@ func mediaContentType(name string) string {
 	return ""
 }
 
+// Экспортированные паки могут иметь одинаковое название «Отобранный пак».
+func isWinterPack(path, title string) bool {
+	name := strings.ToLower(strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)))
+	if suffix, ok := strings.CutPrefix(name, "ng"); ok && (suffix == "" || strings.IndexByte("0123456789-_ ", suffix[0]) >= 0) {
+		return true
+	}
+	label := name + " " + strings.ToLower(title)
+	return strings.Contains(label, "новогод") || strings.Contains(label, "новый год")
+}
+
 func main() {
 	port := os.Getenv("PORT")
 	if port == "" {
@@ -1989,6 +2002,7 @@ func main() {
 	log.Printf("Пак: %q — раундов %d, вопросов %d, медиа %d (%s)",
 		pack.Name, len(pack.Rounds), countQuestions(pack), len(media), filepath.Base(packPath))
 	game := NewGame(pack, int64(buzzSeconds)*1000, int64(answerSeconds)*1000, hostKey)
+	game.winterMusic = isWinterPack(packPath, pack.Name)
 
 	// Встроенный фронт
 	sub, err := fs.Sub(distFS, "client/dist")

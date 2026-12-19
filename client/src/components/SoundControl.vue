@@ -18,7 +18,8 @@ function change(patch: Partial<SoundSettings>) {
         change({ music: ($event.target as HTMLSelectElement).value as SoundSettings['music'] })
       "
     >
-      <option value="auto">Авто</option>
+      <option value="auto">Авто · {{ state.game?.winterMusic ? 'Зима' : 'Классика' }}</option>
+      <option value="winter">❄ Зимняя</option>
       <option value="classic">♫ Обычная</option>
       <option value="off">Без музыки</option>
     </select>

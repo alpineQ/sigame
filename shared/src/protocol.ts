@@ -168,6 +168,7 @@ export interface GameState {
   playback?: Playback;
   screenConnected?: boolean;
   sound?: SoundSettings;
+  winterMusic?: boolean;
   packName: string;
   roundIndex: number;
   roundName: string;
