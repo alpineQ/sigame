@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"testing"
 )
 
@@ -106,6 +107,32 @@ func TestBonusInsertionKeepsPricesSaneAndTiesIntact(t *testing.T) {
 			}
 			if content[0].Price != content[1].Price || content[3].Price != content[4].Price {
 				t.Fatalf("seed %d: связки цен разъехались: %v", seed, prices(th))
+			}
+		}
+	}
+}
+
+func TestFixedPricesSurviveBonusCells(t *testing.T) {
+	p := testPack()
+	p.FixedPrices = true
+	p.Rounds[2].Themes[0] = ladderTheme("Short", 600, 800, 1000, 1200, 1600, 1800, 2000, 2200)
+	g := &Game{srcPack: p}
+	for seed := int64(1); seed <= 50; seed++ {
+		g.layoutModifiers(seed)
+		for ri, round := range g.pack.Rounds {
+			for ti, theme := range round.Themes {
+				want := prices(p.Rounds[ri].Themes[ti])
+				var got []int
+				for _, q := range theme.Questions {
+					if q.Answer != "" {
+						got = append(got, q.Price)
+					} else if !slices.Contains(want, q.Price) {
+						t.Fatalf("seed %d, %s: unexpected bonus price %d", seed, theme.Name, q.Price)
+					}
+				}
+				if !slices.Equal(got, want) || !slices.IsSorted(prices(theme)) {
+					t.Fatalf("seed %d, %s: board %v, original %v", seed, theme.Name, prices(theme), want)
+				}
 			}
 		}
 	}

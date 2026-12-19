@@ -38,14 +38,15 @@ type Theme struct {
 }
 
 type Round struct {
-	Name  string
-	Final bool
+	Name   string
+	Final  bool
 	Themes []Theme
 }
 
 // Package is a parsed .siq kept open for on-demand media streaming.
 type Package struct {
 	Name   string
+	Tags   []string
 	Rounds []Round
 
 	zr    *zip.ReadCloser
@@ -57,6 +58,7 @@ type Package struct {
 type xmlPackage struct {
 	XMLName xml.Name   `xml:"package"`
 	Name    string     `xml:"name,attr"`
+	Tags    []string   `xml:"tags>tag"`
 	Rounds  []xmlRound `xml:"rounds>round"`
 }
 type xmlRound struct {
@@ -139,6 +141,7 @@ func Open(path string) (*Package, error) {
 	}
 
 	p.Name = xp.Name
+	p.Tags = xp.Tags
 	for _, r := range xp.Rounds {
 		round := Round{Name: r.Name, Final: strings.EqualFold(r.Type, "final")}
 		for _, t := range r.Themes {

@@ -17,6 +17,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -55,8 +56,9 @@ type PackRound struct {
 	Themes []PackTheme `json:"themes"`
 }
 type Pack struct {
-	Name   string      `json:"name"`
-	Rounds []PackRound `json:"rounds"`
+	Name        string      `json:"name"`
+	Rounds      []PackRound `json:"rounds"`
+	FixedPrices bool        `json:"-"`
 }
 
 // ---------- Внутреннее состояние ----------
@@ -559,10 +561,17 @@ func roundLadder(rd PackRound) []int {
 	return ladder
 }
 
-// insertBonusCell вклинивает бонусную клетку в тему на позицию pos и заново
-// раскладывает цены по лесенке. Вопросы, стоившие одинаково, остаются
-// одинаковыми: связки цен переживают сдвиг.
-func insertBonusCell(t *PackTheme, b bonusCell, pos int, ladder []int) {
+// При фиксированных ценах бонус получает номинал случайного вопроса.
+// Случайная сторона вставки не даёт отличить бонус от вопроса по цене.
+func insertBonusCell(t *PackTheme, b bonusCell, rnd *mrand.Rand, ladder []int, fixedPrices bool) {
+	bonus := PackQuestion{Text: b.title + "\n\n" + b.hint, Modifier: b.mod}
+	if fixedPrices && len(t.Questions) > 0 {
+		i := rnd.Intn(len(t.Questions))
+		bonus.Price = t.Questions[i].Price
+		t.Questions = slices.Insert(t.Questions, i+rnd.Intn(2), bonus)
+		return
+	}
+
 	// Группируем подряд идущие вопросы с равной ценой — связки.
 	var groups [][]PackQuestion
 	for _, q := range t.Questions {
@@ -572,11 +581,8 @@ func insertBonusCell(t *PackTheme, b bonusCell, pos int, ladder []int) {
 		}
 		groups = append(groups, []PackQuestion{q})
 	}
-	if pos < 0 || pos > len(groups) {
-		pos = len(groups)
-	}
-	bonus := []PackQuestion{{Text: b.title + "\n\n" + b.hint, Modifier: b.mod}}
-	groups = append(groups[:pos], append([][]PackQuestion{bonus}, groups[pos:]...)...)
+	pos := rnd.Intn(len(groups) + 1)
+	groups = slices.Insert(groups, pos, []PackQuestion{bonus})
 
 	out := make([]PackQuestion, 0, len(t.Questions)+1)
 	rung := 0
@@ -608,7 +614,7 @@ func (g *Game) layoutModifiers(seed int64) {
 
 	// Копия исходника: то, что пришло из .siq, затирается — источником истины
 	// является этот генератор, а не пак.
-	g.pack = Pack{Name: g.srcPack.Name}
+	g.pack = Pack{Name: g.srcPack.Name, FixedPrices: g.srcPack.FixedPrices}
 	for _, rd := range g.srcPack.Rounds {
 		or := PackRound{Name: rd.Name, Final: rd.Final}
 		for _, t := range rd.Themes {
@@ -644,14 +650,7 @@ func (g *Game) layoutModifiers(seed int64) {
 			if ti >= len(pool) {
 				break // тем больше, чем бонусов — остальные остаются чистыми
 			}
-			t := &rd.Themes[ti]
-			nGroups := 0
-			for i, q := range t.Questions {
-				if i == 0 || t.Questions[i-1].Price != q.Price {
-					nGroups++
-				}
-			}
-			insertBonusCell(t, pool[ti], rnd.Intn(nGroups+1), ladder)
+			insertBonusCell(&rd.Themes[ti], pool[ti], rnd, ladder, g.pack.FixedPrices)
 		}
 	}
 
@@ -676,13 +675,7 @@ func (g *Game) layoutModifiers(seed int64) {
 		for ti := range rd.Themes {
 			t := &rd.Themes[ti]
 			for len(t.Questions) < maxN {
-				nGroups := 0
-				for j, q := range t.Questions {
-					if j == 0 || t.Questions[j-1].Price != q.Price {
-						nGroups++
-					}
-				}
-				insertBonusCell(t, bonusCells[rnd.Intn(len(bonusCells))], rnd.Intn(nGroups+1), ladder)
+				insertBonusCell(t, bonusCells[rnd.Intn(len(bonusCells))], rnd, ladder, g.pack.FixedPrices)
 				filled[ti] = true
 			}
 		}
@@ -1606,6 +1599,7 @@ func adaptSiq(pkg *siqpack.Package) (Pack, map[string][]byte) {
 
 	var pack Pack
 	pack.Name = pkg.Name
+	pack.FixedPrices = slices.Contains(pkg.Tags, "Фиксированные цены")
 	for _, r := range pkg.Rounds {
 		or := PackRound{Name: r.Name, Final: r.Final}
 		for _, t := range r.Themes {
